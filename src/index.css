@@ -1,0 +1,98 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --paper: #f4f7f7;
+  --surface: #fcfdfd;
+  --surface-subtle: #edf2f1;
+  --ink: #172726;
+  --ink-soft: #354947;
+  --muted: #60716f;
+  --line: #d9e3e1;
+  --line-strong: #c3d1ce;
+  --accent: #147761;
+  --accent-hover: #0e604f;
+  --accent-soft: #e0f0eb;
+  --accent-pale: #eef7f4;
+  --warm: #9a5a22;
+  --warm-soft: #f7ecdf;
+  --danger: #b43c3c;
+  --shadow: 0 18px 48px rgba(27, 55, 50, 0.08);
+  --radius: 18px;
+  color: var(--ink);
+  background: var(--paper);
+  font-family: "Avenir Next", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  min-width: 320px;
+  background: var(--paper);
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100dvh;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1.65;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+}
+
+button,
+a,
+input,
+textarea {
+  -webkit-tap-highlight-color: transparent;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.52;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 3px solid rgba(20, 119, 97, 0.28);
+  outline-offset: 3px;
+}
+
+textarea {
+  resize: vertical;
+}
+
+::selection {
+  color: var(--ink);
+  background: #bfe0d5;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
