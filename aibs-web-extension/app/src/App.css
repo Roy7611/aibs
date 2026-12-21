@@ -295,26 +295,28 @@
 .collapsed-round-summary:hover { color: var(--color-accent); background: var(--color-sidebar); border-color: var(--color-accent); }
 .round-collapsed { margin-bottom: 24px; }
 .answers-grid { display: grid; grid-template-columns: repeat(var(--answer-count), minmax(0, 1fr)); gap: 8px; align-items: start; scroll-margin-top: 18px; }
-.answer-card { min-width: 0; overflow: hidden; background: var(--color-sidebar); border: 1px solid var(--color-border); border-radius: 8px; scroll-margin-top: 18px; }
+.answer-card { min-width: 0; overflow: clip; background: var(--color-sidebar); border: 1px solid var(--color-border); border-radius: 8px; scroll-margin-top: 18px; }
 .answer-card.reading .answer-content { width: 100%; max-width: none; min-height: 0; margin: 0; padding: 24px 56px; font-size: 17px; line-height: 1.8; }
 .answers-grid.has-reading { display: flex; align-items: stretch; }
 .answers-grid.has-reading .answer-card { flex: 0 0 46px; min-height: 132px; }
 .answers-grid.has-reading .answer-card.reading { flex: 1 1 0; min-width: 0; }
 .answers-grid.has-reading .answer-seat-placeholder { display: none; }
-.answers-grid.has-reading .answer-card:not(.reading) .answer-header { min-height: 130px; flex-direction: column; gap: 7px; padding: 8px; border-bottom: 0; }
+.answers-grid.has-reading .answer-card:not(.reading) .answer-header { position: static; min-height: 130px; flex-direction: column; gap: 7px; padding: 8px; border-bottom: 0; }
 .answers-grid.has-reading .answer-card:not(.reading) .answer-header > div,
 .answers-grid.has-reading .answer-card:not(.reading) .answer-status,
 .answers-grid.has-reading .answer-card:not(.reading) .answer-delete-button,
+.answers-grid.has-reading .answer-card:not(.reading) .answer-collapse-button,
 .answers-grid.has-reading .answer-card:not(.reading) .answer-content,
+.answers-grid.has-reading .answer-card:not(.reading) .answer-expand-preview,
 .answers-grid.has-reading .answer-card:not(.reading) .answer-annotations,
 .answers-grid.has-reading .answer-card:not(.reading) .answer-attachments,
 .answers-grid.has-reading .answer-card:not(.reading) .answer-error,
 .answers-grid.has-reading .answer-card:not(.reading) .answer-actions { display: none; }
 .answers-grid.has-reading .answer-card:not(.reading) .compact-seat-code { display: block; color: var(--color-muted); font-size: 11px; font-weight: 700; line-height: 1; }
 .compact-seat-code { display: none; }
-.answer-read-button { width: 28px; height: 28px; flex: 0 0 28px; display: grid; place-items: center; padding: 0; color: var(--color-faint); background: transparent; border: 0; border-radius: 5px; }
-.answer-read-button:hover { color: var(--color-accent); background: var(--color-raised); }
-.answer-read-button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.answer-read-button, .answer-collapse-button { width: 28px; height: 28px; flex: 0 0 28px; display: grid; place-items: center; padding: 0; color: var(--color-faint); background: transparent; border: 0; border-radius: 5px; }
+.answer-read-button:hover, .answer-collapse-button:hover { color: var(--color-accent); background: var(--color-raised); }
+.answer-read-button:focus-visible, .answer-collapse-button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 .answer-seat-placeholder { min-width: 0; min-height: 52px; display: flex; align-items: center; gap: 8px; padding: 8px 10px; color: var(--color-faint); background: transparent; border: 1px dashed var(--color-border); border-radius: 8px; font-size: 11px; opacity: 0.72; scroll-margin-top: 18px; }
 .answer-seat-placeholder .answer-avatar { width: 28px; height: 28px; flex-basis: 28px; }
 .answer-seat-placeholder .answer-avatar img { width: 19px; height: 19px; filter: grayscale(1); }
@@ -322,7 +324,7 @@
 .follow-up-agent-button:hover:not(:disabled) { background: var(--color-raised); border-color: var(--color-accent); }
 .follow-up-agent-button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 .follow-up-agent-button:disabled { cursor: wait; opacity: 0.55; }
-.answer-header { min-height: 52px; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--color-border); }
+.answer-header { position: sticky; top: 0; z-index: 10; min-height: 52px; display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--color-sidebar); border-bottom: 1px solid var(--color-border); }
 .answer-avatar { width: 28px; height: 28px; flex: 0 0 28px; display: grid; place-items: center; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 6px; }
 .answer-avatar img { width: 20px; height: 20px; display: block; object-fit: contain; border-radius: 4px; }
 .answer-header > div { min-width: 0; flex: 1; }
@@ -338,6 +340,11 @@
 .answer-delete-button { width: 28px; height: 28px; flex: 0 0 28px; display: grid; place-items: center; padding: 0; color: var(--color-faint); background: transparent; border: 0; border-radius: 5px; }
 .answer-delete-button:hover { color: var(--color-danger); background: oklch(0.7 0.16 20 / 0.08); }
 .answer-content { min-height: 96px; padding: 14px 12px; color: var(--color-text); font-size: 15px; line-height: 1.7; overflow-wrap: anywhere; }
+.answer-card.collapsed .answer-content { min-height: 0; max-height: 144px; overflow: hidden; }
+.answer-card.collapsed .answer-annotations, .answer-card.collapsed .answer-attachments { display: none; }
+.answer-expand-preview { width: 100%; min-height: 40px; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 12px; color: var(--color-accent); background: var(--color-sidebar); border: 0; border-top: 1px solid var(--color-border); font-size: 12px; }
+.answer-expand-preview:hover { background: var(--color-raised); }
+.answer-expand-preview:focus-visible { position: relative; z-index: 2; outline: 2px solid var(--color-accent); outline-offset: -2px; }
 .answer-content > :first-child { margin-top: 0; }
 .answer-content > :last-child { margin-bottom: 0; }
 .answer-content p, .answer-content .paragraph { margin: 0 0 12px; }

@@ -1,0 +1,90 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs/promises'
+import { chromium } from '@playwright/test'
+
+const extensionId = 'fenkbcngmbbdpcandmdffhikjhngjdfl'
+const workspaceUrl = `chrome-extension://${extensionId}/workspace/index.html`
+await fs.mkdir('test-results', { recursive: true })
+const browser = await chromium.connectOverCDP('http://127.0.0.1:9223')
+const context = browser.contexts()[0]
+const errors = []
+const missing = []
+
+try {
+  let workspace = context.pages().find((page) => page.url() === workspaceUrl)
+  if (!workspace) {
+    workspace = await context.newPage()
+    await workspace.goto(workspaceUrl)
+  }
+  await workspace.evaluate(() => { setTimeout(() => chrome.runtime.reload(), 0) })
+  await new Promise((resolve) => setTimeout(resolve, 2500))
+
+  workspace = await context.newPage()
+  workspace.on('pageerror', (error) => errors.push(error.message))
+  workspace.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()) })
+  workspace.on('response', (response) => { if (response.status() === 404) missing.push(response.url()) })
+  await workspace.goto(workspaceUrl)
+  await workspace.locator('.answer-card').first().waitFor()
+
+  const scroller = workspace.locator('.conversation-scroll')
+  const originalTop = await scroller.evaluate((element) => element.scrollTop)
+  const cards = workspace.locator('.answer-card[data-agent="chatgpt"]')
+  let selectedIndex = -1
+  let longest = 0
+  for (let index = 0; index < await cards.count(); index += 1) {
+    const height = await cards.nth(index).evaluate((element) => element.getBoundingClientRect().height)
+    if (height > longest) { longest = height; selectedIndex = index }
+  }
+  assert.ok(selectedIndex >= 0 && longest > 1200, '没有找到可验证的长 GPT 回答。')
+  const card = cards.nth(selectedIndex)
+  const start = await card.evaluate((element) => {
+    const root = document.querySelector('.conversation-scroll')
+    const rect = element.getBoundingClientRect()
+    const rootRect = root.getBoundingClientRect()
+    return root.scrollTop + rect.top - rootRect.top
+  })
+  await scroller.evaluate((element, top) => element.scrollTo({ top: top + 600, behavior: 'instant' }), start)
+  await workspace.waitForTimeout(250)
+  const sticky = await card.evaluate((element) => {
+    const root = document.querySelector('.conversation-scroll')
+    const header = element.querySelector('.answer-header')
+    return {
+      headerTop: header.getBoundingClientRect().top,
+      rootTop: root.getBoundingClientRect().top,
+      cardBottom: element.getBoundingClientRect().bottom,
+    }
+  })
+  assert.ok(Math.abs(sticky.headerTop - sticky.rootTop) <= 2, `卡片头未吸顶：${JSON.stringify(sticky)}`)
+  assert.ok(sticky.cardBottom > sticky.rootTop + 100, '测试滚动已经越过当前卡片。')
+  await workspace.screenshot({ path: 'test-results/answer-header-sticky.png' })
+
+  await card.getByRole('button', { name: '收起 ChatGPT 回答', exact: true }).click()
+  await card.locator('.answer-expand-preview').waitFor()
+  await workspace.waitForTimeout(400)
+  const previewHeight = await card.locator('.answer-content').evaluate((element) => element.getBoundingClientRect().height)
+  assert.ok(previewHeight <= 145, `收起后的内容过高：${previewHeight}`)
+  await workspace.screenshot({ path: 'test-results/answer-card-collapsed.png' })
+
+  await card.getByRole('button', { name: '展开 ChatGPT 回答', exact: true }).click()
+  await card.locator('.answer-expand-preview').waitFor({ state: 'detached' })
+  assert.equal(await card.evaluate((element) => element.classList.contains('collapsed')), false)
+
+  await card.getByRole('button', { name: '收起 ChatGPT 回答', exact: true }).click()
+  const previewButton = card.getByRole('button', { name: '展开阅读全文', exact: true })
+  await previewButton.waitFor()
+  await previewButton.click()
+  await card.locator('.answer-expand-preview').waitFor({ state: 'detached' })
+
+  await scroller.evaluate((element, top) => element.scrollTo({ top: top + 600, behavior: 'instant' }), start)
+  await card.getByRole('button', { name: '整栏阅读', exact: true }).click()
+  await workspace.waitForFunction(() => document.querySelector('.answer-card.reading[data-agent="chatgpt"]'))
+  await card.getByRole('button', { name: '退出整栏', exact: true }).click()
+  assert.equal(await card.evaluate((element) => element.classList.contains('reading')), false)
+
+  await scroller.evaluate((element, top) => element.scrollTo({ top, behavior: 'instant' }), originalTop)
+  assert.deepEqual(errors, [], '浏览器控制台存在错误。')
+  assert.deepEqual(missing, [], '页面存在 404 请求。')
+  console.log(JSON.stringify({ result: 'PASS', stickyHeader: true, headerCollapseAndExpand: true, previewExpand: true, readingModeToggle: true, consoleErrors: errors.length, notFound: missing.length }, null, 2))
+} finally {
+  await browser.close()
+}

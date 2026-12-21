@@ -8,6 +8,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  ChevronUp,
   Copy,
   Download,
   ExternalLink,
@@ -291,9 +292,20 @@ function AnswerCard({ roundId, agentId, answer, annotations, highlightAnnotation
   const waitingText = phase === 'connecting' ? '正在连接 AI 网页…' : phase === 'streaming' ? '正在接收回答…' : '正在思考，等待首个回答…'
   const [selection, setSelection] = useState<AnswerSelection | null>(null)
   const [annotationsExpanded, setAnnotationsExpanded] = useState(true)
+  const [collapsed, setCollapsed] = useState(false)
 
   function closeSelection() {
     setSelection(null)
+  }
+
+  function toggleCollapsed() {
+    const next = !collapsed
+    setCollapsed(next)
+    if (next) {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => document.getElementById(`${roundId}-${agentId}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+      })
+    }
   }
 
   useEffect(() => {
@@ -353,7 +365,7 @@ function AnswerCard({ roundId, agentId, answer, annotations, highlightAnnotation
   }
 
   return (
-    <article className={`answer-card ${reading ? 'reading' : ''}`} id={`${roundId}-${agentId}`} data-agent={agentId}>
+    <article className={`answer-card ${reading ? 'reading' : ''} ${collapsed ? 'collapsed' : ''}`} id={`${roundId}-${agentId}`} data-agent={agentId}>
       <header className="answer-header">
         <span className="answer-avatar"><img src={AGENT_ICONS[agentId]} alt="" /></span>
         <div><strong>{agent.model}</strong><span>{agent.description}</span></div>
@@ -361,6 +373,7 @@ function AnswerCard({ roundId, agentId, answer, annotations, highlightAnnotation
         {answer.status !== 'error' && <span className={`answer-status ${answer.status} ${phase || ''}`} aria-live="polite">
           {(answer.status === 'running' || answer.status === 'idle') && <LoaderCircle size={12} className="spin" />}{status}
         </span>}
+        {answer.text && <button type="button" className="answer-collapse-button" aria-expanded={!collapsed} aria-label={collapsed ? `展开 ${agent.model} 回答` : `收起 ${agent.model} 回答`} title={collapsed ? '展开这份回答' : '收起为短预览'} onClick={toggleCollapsed}>{collapsed ? <ChevronDown size={15} /> : <ChevronUp size={15} />}</button>}
         <button type="button" className="answer-read-button" aria-pressed={reading} aria-label={reading ? '退出整栏' : '整栏阅读'} title={reading ? '还原这张卡片' : `集中阅读 ${agent.model}`} onClick={onToggleRead}>{reading ? <Minimize2 size={14} /> : <Maximize2 size={14} />}</button>
         <button type="button" className="answer-delete-button" aria-label={`删除 ${agent.model} 的这条记录`} title="删除这份席位记录" onClick={onDelete}><Trash2 size={13} /></button>
       </header>
@@ -396,6 +409,7 @@ function AnswerCard({ roundId, agentId, answer, annotations, highlightAnnotation
           ? <span className={`answer-waiting ${phase || ''}`}><span className="answer-waiting-pulse" />{waitingText}</span>
           : '尚未收到回答')}
       </div>}
+      {collapsed && <button type="button" className="answer-expand-preview" onClick={toggleCollapsed}><span>展开阅读全文</span><ChevronDown size={14} /></button>}
       {!!annotations.length && <section className={`answer-annotations ${annotationsExpanded ? '' : 'collapsed'}`} aria-label="我的引用批注">
         <button type="button" className="annotations-toggle" aria-label={annotationsExpanded ? '收起批注' : '展开批注'} aria-expanded={annotationsExpanded} onClick={() => setAnnotationsExpanded((current) => !current)}>
           {annotationsExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}<span>批注</span><small>{annotations.length} 条</small>
