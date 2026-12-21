@@ -299,6 +299,8 @@ export function buildContextPackets(
   const mode = normalizeDiscussionStage(currentUserEvent.stage)
   const previousEvents = events.filter((event) => event.id !== currentUserEvent.id && event.seq < currentUserEvent.seq && event.status !== 'error')
   const directory = `${formatSeatTag('I')}=我（用户）\n${topic.selectedAgentIds.map((id) => `${formatSeatTag(AGENT_SEAT_CODES[id])}=${seatNickname(topic, id)}`).join('\n')}\n昵称只用于称呼，不代表能力、资历或权威高低。`
+  const topicTitle = String(topic.title || '').trim()
+  const goalSection = topicTitle && topicTitle !== '新话题' && !question.includes(topicTitle) ? `【研究目标】\n${topicTitle}` : ''
   const packets = {} as Record<AgentId, ContextPacket>
 
   for (const agentId of selected) {
@@ -314,6 +316,7 @@ export function buildContextPackets(
         : '当前处于投票表决模式。各席位独立投票，其他席位本轮选票均未提供，禁止跟风或猜测别人的选择。'
       const sections = [
         `你是 AI 头脑风暴中的固定席位 ${formatSeatTag(AGENT_SEAT_CODES[agentId])}，昵称“${seatNickname(topic, agentId)}”。\n${modeInstruction}\n【席位代号】\n${directory}`,
+        goalSection,
         aiBrief
           ? reuseBrief
             ? `【共享纪要引用】\n沿用本对话此前的首席 ${formatSeatTag(AGENT_SEAT_CODES[aiBrief.authorId!])}纪要 v${aiBrief.version}，原文不重复发送。\n如当前对话中看不到该纪要，请明确说明，不要编造。`
@@ -361,14 +364,19 @@ export function buildContextPackets(
     const { events: includedEvents, omitted } = selectEventsForPrompt(candidates)
     const answerEvents = includedEvents.filter((event) => event.actorType === 'agent' && event.status === 'done')
     const sourceSeatCodes = [...new Set(answerEvents.map((event) => event.seatCode))]
-    let prompt = question
-    let preview = `${AGENT_SEAT_CODES[agentId]}｜独立首轮，仅发送本轮问题`
+    let prompt = [
+      goalSection,
+      `【I（用户）的本轮问题】\n${question}`,
+      '【回答要求】\n请围绕研究目标和本轮问题直接回答；研究目标不明确时，先向 I 追问。',
+    ].filter(Boolean).join('\n\n')
+    let preview = `${AGENT_SEAT_CODES[agentId]}｜独立首轮，发送${goalSection ? '研究目标＋' : ''}本轮问题`
 
     if (!independentFirstRound || includedEvents.length) {
       const materials = includedEvents.map(formatEvent).join('\n\n') || '暂无新增讨论事件。'
       const snapshotLabel = independentFirstRound ? '本话题与你相关的独立提问' : fullSnapshot ? '你的独立问答原文快照' : '自你上次成功接收后的新增独立问答'
       const sections = [
         `你是 AI 头脑风暴中的固定席位 ${formatSeatTag(AGENT_SEAT_CODES[agentId])}，昵称“${seatNickname(topic, agentId)}”。\n当前处于各抒己见模式，只根据你与 ${formatSeatTag('I')} 的独立问答继续思考；不要假设自己看过其他席位的回答。\n【席位代号】\n${directory}`,
+        goalSection,
         '【独立上下文】\n下面仅补充你与 I 的相关问答，不包含其他席位观点，也不是首席共享纪要。',
         omitted ? `【材料说明】\n为控制长度，本次省略较早的 ${omitted} 条独立问答；完整记录仍在本地。` : '',
         `【${snapshotLabel}】\n${materials}`,
