@@ -247,12 +247,13 @@ interface AnswerSelection {
 
 type QuoteToolAction = QuoteStance
 
-function AnswerCard({ roundId, agentId, answer, annotations, highlightAnnotations, reading, retryDisabled, onOpen, onCopy, onToolAction, onEditAnnotation, onDeleteAnnotation, onQuoteAnnotation, onToggleRead, onSkip, onRetry, onDelete }: {
+function AnswerCard({ roundId, agentId, answer, annotations, highlightAnnotations, collapsed, reading, retryDisabled, onOpen, onCopy, onToolAction, onEditAnnotation, onDeleteAnnotation, onQuoteAnnotation, onToggleCollapsed, onToggleRead, onSkip, onRetry, onDelete }: {
   roundId: string
   agentId: AgentId
   answer: Answer
   annotations: QuoteAnnotation[]
   highlightAnnotations: QuoteAnnotation[]
+  collapsed: boolean
   reading: boolean
   retryDisabled: boolean
   onOpen: (agentId: AgentId) => void
@@ -261,6 +262,7 @@ function AnswerCard({ roundId, agentId, answer, annotations, highlightAnnotation
   onEditAnnotation: (annotation: QuoteAnnotation) => void
   onDeleteAnnotation: (annotation: QuoteAnnotation) => void
   onQuoteAnnotation: (annotation: QuoteAnnotation) => void
+  onToggleCollapsed: () => void
   onToggleRead: () => void
   onSkip: (agentId: AgentId) => void
   onRetry: () => void
@@ -292,16 +294,14 @@ function AnswerCard({ roundId, agentId, answer, annotations, highlightAnnotation
   const waitingText = phase === 'connecting' ? '正在连接 AI 网页…' : phase === 'streaming' ? '正在接收回答…' : '正在思考，等待首个回答…'
   const [selection, setSelection] = useState<AnswerSelection | null>(null)
   const [annotationsExpanded, setAnnotationsExpanded] = useState(true)
-  const [collapsed, setCollapsed] = useState(false)
 
   function closeSelection() {
     setSelection(null)
   }
 
   function toggleCollapsed() {
-    const next = !collapsed
-    setCollapsed(next)
-    if (next) {
+    onToggleCollapsed()
+    if (!collapsed) {
       requestAnimationFrame(() => {
         requestAnimationFrame(() => document.getElementById(`${roundId}-${agentId}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
       })
@@ -481,7 +481,7 @@ export default function App() {
   const [activeNav, setActiveNav] = useState('all-discussion')
   const [topicsCollapsed, setTopicsCollapsed] = useState(() => localStorage.getItem('aibs-topics-collapsed') === 'true')
   const [expandedRounds, setExpandedRounds] = useState<Record<string, boolean>>({})
-  const [collapsedRounds, setCollapsedRounds] = useState<Record<string, boolean>>({})
+  const [collapsedCards, setCollapsedCards] = useState<Record<string, boolean>>({})
   const [readingCards, setReadingCards] = useState<Record<string, boolean>>({})
   const [summaryDrafts, setSummaryDrafts] = useState<Record<string, string>>({})
   const [discussionEvents, setDiscussionEvents] = useState<DiscussionEvent[]>([])
@@ -670,8 +670,13 @@ export default function App() {
     setExpandedRounds((current) => ({ ...current, [roundId]: !current[roundId] }))
   }
 
-  function toggleRoundContent(roundId: string) {
-    setCollapsedRounds((current) => ({ ...current, [roundId]: !current[roundId] }))
+  function toggleRoundContent(roundId: string, agentIds: AgentId[]) {
+    setCollapsedCards((current) => {
+      const collapsed = !agentIds.every((id) => current[`${roundId}-${id}`])
+      const next = { ...current }
+      agentIds.forEach((id) => { next[`${roundId}-${id}`] = collapsed })
+      return next
+    })
   }
 
   function updateMention(value: string, caret: number) {
@@ -825,7 +830,7 @@ export default function App() {
     setNotice('')
     setActiveNav('all-discussion')
     setExpandedRounds({})
-    setCollapsedRounds({})
+    setCollapsedCards({})
     setReadingCards({})
   }
 
@@ -1569,7 +1574,13 @@ export default function App() {
 
   function scrollToSection(id: string, roundId?: string) {
     setActiveNav(id)
-    if (roundId) setCollapsedRounds((current) => ({ ...current, [roundId]: false }))
+    if (roundId) setCollapsedCards((current) => {
+      const next = { ...current }
+      Object.keys(next).forEach((key) => {
+        if (key === id || (id === `${roundId}-answers` && key.startsWith(`${roundId}-`))) next[key] = false
+      })
+      return next
+    })
     requestAnimationFrame(() => {
       requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
     })
@@ -1836,7 +1847,6 @@ export default function App() {
               </div>}
               {discussionRounds.map((round, roundIndex) => {
                 const roundStage = normalizeDiscussionStage(round.stage)
-                const collapsed = !!collapsedRounds[round.id]
                 const summaryDraft = summaryDrafts[round.id] ?? round.conclusion?.markdown ?? ''
                 const answerEntries = Object.entries(round.answers)
                 const deletedSeatIds = round.deletedAgentIds || []
@@ -1845,9 +1855,11 @@ export default function App() {
                   ...PRESET_AGENTS.filter((id) => !deletedSeatIds.includes(id) && !!round.answers[id] && !(activeTopic.seatOrder || activeTopic.selectedAgentIds).includes(id)),
                 ]
                 const hasReadingCards = answerSeatIds.some((id) => !!readingCards[`${round.id}-${id}`])
+                const collapsibleSeatIds = answerSeatIds.filter((id) => !!round.answers[id]?.text)
+                const collapsed = collapsibleSeatIds.length > 0 && collapsibleSeatIds.every((id) => !!collapsedCards[`${round.id}-${id}`])
                 const completedAnswerCount = Object.values(round.answers).filter((answer) => answer?.status === 'done' && answer.text.trim()).length
                 return (
-                  <section className={`discussion-round ${collapsed ? 'round-collapsed' : ''}`} id={round.id} data-stage={roundStage} key={round.id}>
+                  <section className="discussion-round" id={round.id} data-stage={roundStage} key={round.id}>
                     <div className="round-heading">
                       <div className="round-marker">
                         <span>{STAGES.find((stage) => stage.id === roundStage)?.label} · {String(roundIndex + 1).padStart(2, '0')}</span>
@@ -1861,12 +1873,12 @@ export default function App() {
                         <button type="button" className="round-delete-button" aria-label={`删除第 ${roundIndex + 1} 轮`} title="删除本轮记录" onClick={() => void deleteRound(round)}>
                           <Trash2 size={13} />删除
                         </button>
-                        <button type="button" className="round-collapse-button" aria-label={`${collapsed ? '展开' : '收起'}第 ${roundIndex + 1} 轮回答`} onClick={() => toggleRoundContent(round.id)}>
+                        {roundStage !== 'vote' && collapsibleSeatIds.length > 0 && <button type="button" className="round-collapse-button" aria-label={`${collapsed ? '展开' : '收起'}第 ${roundIndex + 1} 轮回答`} onClick={() => toggleRoundContent(round.id, collapsibleSeatIds)}>
                           {collapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}{collapsed ? '展开回答' : '收起回答'}
-                        </button>
+                        </button>}
                       </div>
                     </div>
-                    {collapsed ? <button type="button" className="collapsed-round-summary" onClick={() => toggleRoundContent(round.id)}>{answerEntries.length ? `${answerEntries.length} 份回答已收起` : '本轮记录已收起'}，点击展开</button> : <>
+                    {<>
                       {!!round.attachments?.length && <div className="round-attachments">{round.attachments.map((file) => <span key={file.name}><FileText size={13} />{file.name}</span>)}</div>}
                       {!!round.quotes?.length && <div className="round-quote-list">{round.quotes.map((item) => <button type="button" key={item.id} title={`定位到 ${AGENTS[item.agentId].model} 的回答`} onClick={() => scrollToSection(`${item.roundId}-${item.agentId}`, item.roundId)}><MessageSquareQuote size={13} /><span><strong>I · {QUOTE_STANCE_LABELS[item.stance]} {AGENTS[item.agentId].shortName}</strong>{item.quote}{item.note && <small>批注：{item.note}</small>}</span></button>)}</div>}
                       {roundStage === 'vote' ? <VoteBoard
@@ -1898,6 +1910,7 @@ export default function App() {
                               ...composerQuotes,
                             ].filter((item, index, items) => item.roundId === round.id && item.agentId === id && items.findIndex((candidate) => candidate.id === item.id) === index)}
                             reading={!!readingCards[`${round.id}-${id}`]}
+                            collapsed={!!collapsedCards[`${round.id}-${id}`]}
                             retryDisabled={!!retryingKey}
                             onOpen={(agentId) => void openAgent(agentId)}
                             onCopy={(text) => { void navigator.clipboard.writeText(text).then(() => setNotice('回答已复制。')) }}
@@ -1905,6 +1918,7 @@ export default function App() {
                             onEditAnnotation={(annotation) => setAnnotationDraft({ roundId: round.id, annotation })}
                             onDeleteAnnotation={(annotation) => void deleteAnnotation(round, annotation)}
                             onQuoteAnnotation={(annotation) => addQuoteToComposer(annotation, annotationPrompt(annotation))}
+                            onToggleCollapsed={() => setCollapsedCards((current) => ({ ...current, [`${round.id}-${id}`]: !current[`${round.id}-${id}`] }))}
                             onToggleRead={() => setReadingCards((current) => ({ ...current, [`${round.id}-${id}`]: !current[`${round.id}-${id}`] }))}
                             onSkip={(agentId) => void skipAgent(agentId)}
                             onRetry={() => void retryAnswer(round, id)}

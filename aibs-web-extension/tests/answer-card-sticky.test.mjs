@@ -104,10 +104,26 @@ try {
   await card.getByRole('button', { name: '退出整栏', exact: true }).click()
   assert.equal(await card.evaluate((element) => element.classList.contains('reading')), false)
 
+  const roundSection = card.locator('xpath=ancestor::section[contains(concat(" ", normalize-space(@class), " "), " discussion-round ")][1]')
+  const roundId = await roundSection.getAttribute('id')
+  const collapsibleCards = roundSection.locator('.answer-card:has(.answer-collapse-button)')
+  assert.ok(await collapsibleCards.count() > 1, '本轮需要至少两张回答卡片来验证统一收起。')
+  await roundSection.locator('.round-collapse-button').click()
+  await workspace.waitForFunction((id) => {
+    const cards = Array.from(document.getElementById(id)?.querySelectorAll('.answer-card:has(.answer-collapse-button)') || [])
+    return cards.length > 1 && cards.every((element) => element.classList.contains('collapsed'))
+  }, roundId)
+  assert.equal(await collapsibleCards.evaluateAll((cards) => cards.every((element) => element.classList.contains('collapsed'))), true, '轮次按钮没有收起全部回答。')
+  assert.equal(await roundSection.locator('.collapsed-round-summary').count(), 0, '仍显示了旧的整轮收起提示条。')
+  assert.equal(await roundSection.locator('.answers-grid').isVisible(), true, '整轮收起后回答多栏被隐藏。')
+  await workspace.screenshot({ path: 'test-results/round-collapse-all-cards.png' })
+  await roundSection.locator('.round-collapse-button').click()
+  assert.equal(await collapsibleCards.evaluateAll((cards) => cards.every((element) => !element.classList.contains('collapsed'))), true, '轮次按钮没有展开全部回答。')
+
   await scroller.evaluate((element, top) => element.scrollTo({ top, behavior: 'instant' }), originalTop)
   assert.deepEqual(errors, [], '浏览器控制台存在错误。')
   assert.deepEqual(missing, [], '页面存在 404 请求。')
-  console.log(JSON.stringify({ result: 'PASS', stickyHeader: true, collapsedStickyHeader: true, headerCollapseAndExpand: true, collapsedActionsOneRow: true, previewExpand: true, readingModeToggle: true, consoleErrors: errors.length, notFound: missing.length }, null, 2))
+  console.log(JSON.stringify({ result: 'PASS', stickyHeader: true, collapsedStickyHeader: true, headerCollapseAndExpand: true, collapsedActionsOneRow: true, previewExpand: true, readingModeToggle: true, roundCollapseAll: true, roundExpandAll: true, noRoundSummary: true, consoleErrors: errors.length, notFound: missing.length }, null, 2))
 } finally {
   await browser.close()
 }

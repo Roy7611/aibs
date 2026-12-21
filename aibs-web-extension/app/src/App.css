@@ -291,9 +291,6 @@
 .user-question { min-width: 0; padding-left: 12px; border-left: 2px solid var(--color-accent); color: var(--color-text); font-size: 16px; font-weight: 600; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; scroll-margin-top: 18px; }
 .round-attachments { display: flex; flex-wrap: wrap; gap: 7px; margin: -7px 0 15px 14px; }
 .round-attachments span { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; color: var(--color-muted); background: var(--color-surface); border-radius: 5px; font-size: 10px; }
-.collapsed-round-summary { width: 100%; min-height: 44px; padding: 0 14px; color: var(--color-muted); background: var(--color-sidebar); border: 1px dashed var(--color-border); border-radius: 6px; text-align: left; font-size: 12px; }
-.collapsed-round-summary:hover { color: var(--color-accent); background: var(--color-sidebar); border-color: var(--color-accent); }
-.round-collapsed { margin-bottom: 24px; }
 .answers-grid { display: grid; grid-template-columns: repeat(var(--answer-count), minmax(0, 1fr)); gap: 8px; align-items: start; scroll-margin-top: 18px; }
 .answer-card { min-width: 0; overflow: clip; background: var(--color-sidebar); border: 1px solid var(--color-border); border-radius: 8px; scroll-margin-top: 18px; }
 .answer-card.reading .answer-content { width: 100%; max-width: none; min-height: 0; margin: 0; padding: 24px 56px; font-size: 17px; line-height: 1.8; }
