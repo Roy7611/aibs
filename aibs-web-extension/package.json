@@ -7,7 +7,7 @@
     "build:app": "npm --prefix app run build",
     "build": "npm run build:app && node scripts/build.mjs",
     "check": "node --check background.js && node --check content.js && node --check config/selectors.js && node --check lib/adapter.js && node --check sidepanel.js",
-    "test": "npm run build && node tests/extension.test.mjs && node tests/workspace.test.mjs && node tests/recovery.test.mjs && node tests/navigation.test.mjs && node tests/async.test.mjs && node tests/background-tab.test.mjs && node tests/stale-round.test.mjs && node tests/diagnose.test.mjs && node tests/context-brief.test.mjs && node tests/topic-goal.test.mjs && node tests/international-adapters.test.mjs && node tests/seat-tags.test.mjs && node tests/seat-nicknames.test.mjs && node tests/quote-highlight.test.mjs",
+    "test": "npm run build && node tests/extension.test.mjs && node tests/workspace.test.mjs && node tests/recovery.test.mjs && node tests/navigation.test.mjs && node tests/async.test.mjs && node tests/background-tab.test.mjs && node tests/stale-round.test.mjs && node tests/diagnose.test.mjs && node tests/context-brief.test.mjs && node tests/topic-goal.test.mjs && node tests/international-adapters.test.mjs && node tests/seat-tags.test.mjs && node tests/seat-nicknames.test.mjs && node tests/quote-highlight.test.mjs && node tests/outline-overflow.test.mjs",
     "test:real": "node tests/real-debate.mjs"
   },
   "devDependencies": {
