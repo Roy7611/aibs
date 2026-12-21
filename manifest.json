@@ -1,0 +1,64 @@
+{
+  "manifest_version": 3,
+  "name": "AI头脑风暴",
+  "version": "0.3.0",
+  "description": "多智能体圆桌会议：默认 DeepSeek 与 Kimi，可添加豆包、通义千问、腾讯元宝、ChatGPT、Claude、Google AI 和 Gemini 席位。",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "permissions": ["tabs", "storage", "sidePanel", "scripting"],
+  "host_permissions": [
+    "https://chat.deepseek.com/*",
+    "https://www.kimi.com/*",
+    "https://kimi.moonshot.cn/*",
+    "https://www.doubao.com/*",
+    "https://doubao.com/*",
+    "https://www.qianwen.com/*",
+    "https://qianwen.com/*",
+    "https://yuanbao.tencent.com/*",
+    "https://chatgpt.com/*",
+    "https://gemini.google.com/*",
+    "https://claude.ai/*",
+    "https://www.google.com/*",
+    "https://google.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "打开 AI头脑风暴工作台",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://chat.deepseek.com/*",
+        "https://www.kimi.com/*",
+        "https://kimi.moonshot.cn/*",
+        "https://www.doubao.com/*",
+        "https://doubao.com/*",
+        "https://www.qianwen.com/*",
+        "https://qianwen.com/*",
+        "https://yuanbao.tencent.com/*",
+        "https://chatgpt.com/*",
+        "https://gemini.google.com/*",
+        "https://claude.ai/*",
+        "https://www.google.com/*",
+        "https://google.com/*"
+      ],
+      "js": ["config/selectors.js", "lib/adapter.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

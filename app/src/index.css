@@ -1,0 +1,114 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --ink-950: oklch(0.18 0.025 255);
+  --ink-900: oklch(0.205 0.025 255);
+  --ink-850: oklch(0.235 0.025 255);
+  --ink-800: oklch(0.27 0.025 255);
+  --slate-600: oklch(0.55 0.025 250);
+  --slate-400: oklch(0.72 0.02 250);
+  --paper-100: oklch(0.95 0.01 240);
+  --mint-400: oklch(0.83 0.13 170);
+  --mint-500: oklch(0.49 0.11 175);
+  --red-400: oklch(0.58 0.19 22);
+
+  --background: 220 22% 98%;
+  --foreground: 225 20% 18%;
+  --card: 220 20% 99%;
+  --card-foreground: 225 20% 18%;
+  --popover: 220 20% 99%;
+  --popover-foreground: 225 20% 18%;
+  --primary: 175 55% 40%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 220 14% 94%;
+  --secondary-foreground: 225 20% 22%;
+  --muted: 220 14% 94%;
+  --muted-foreground: 220 10% 38%;
+  --accent: 220 14% 93%;
+  --accent-foreground: 225 20% 22%;
+  --destructive: 10 65% 48%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 220 14% 86%;
+  --input: 220 14% 86%;
+  --ring: 175 55% 40%;
+  --radius: 0.5rem;
+
+  --color-canvas: oklch(0.982 0.007 240);
+  --color-sidebar: oklch(0.996 0.003 240);
+  --color-surface: oklch(0.955 0.009 240);
+  --color-raised: oklch(0.925 0.012 240);
+  --color-border: oklch(0.875 0.014 240);
+  --color-text: oklch(0.25 0.025 255);
+  --color-muted: oklch(0.43 0.025 250);
+  --color-faint: oklch(0.49 0.022 250);
+  --color-accent: oklch(0.52 0.115 175);
+  --color-on-accent: oklch(0.995 0.003 175);
+  --color-danger: var(--red-400);
+  --color-code: oklch(0.43 0.11 175);
+  --color-scrollbar: oklch(0.75 0.018 240);
+  color-scheme: light;
+  font-family: "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+:root[data-theme="dark"] {
+  --mint-500: oklch(0.75 0.13 170);
+  --red-400: oklch(0.7 0.16 20);
+  --background: 225 20% 10%;
+  --foreground: 120 10% 94%;
+  --card: 225 18% 13%;
+  --card-foreground: 120 10% 94%;
+  --popover: 225 18% 13%;
+  --popover-foreground: 120 10% 94%;
+  --primary: 165 55% 65%;
+  --primary-foreground: 225 25% 12%;
+  --secondary: 225 14% 18%;
+  --secondary-foreground: 120 10% 94%;
+  --muted: 225 14% 18%;
+  --muted-foreground: 220 8% 72%;
+  --accent: 225 14% 20%;
+  --accent-foreground: 120 10% 94%;
+  --destructive: 10 65% 58%;
+  --destructive-foreground: 120 10% 94%;
+  --border: 225 12% 25%;
+  --input: 225 12% 25%;
+  --ring: 165 55% 65%;
+
+  --color-canvas: var(--ink-950);
+  --color-sidebar: var(--ink-900);
+  --color-surface: var(--ink-850);
+  --color-raised: var(--ink-800);
+  --color-border: oklch(0.32 0.025 255);
+  --color-text: var(--paper-100);
+  --color-muted: var(--slate-400);
+  --color-faint: oklch(0.66 0.022 250);
+  --color-accent: var(--mint-400);
+  --color-on-accent: var(--ink-950);
+  --color-danger: var(--red-400);
+  --color-code: var(--mint-400);
+  --color-scrollbar: oklch(0.38 0.025 255);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body, #root { width: 100%; min-width: 0; min-height: 100%; margin: 0; }
+body { min-height: 100dvh; overflow: hidden; background: var(--color-canvas); color: var(--color-text); }
+button, textarea, input { font: inherit; }
+button { color: inherit; }
+button, label[role="button"] { -webkit-tap-highlight-color: transparent; }
+button:not(:disabled), label:has(input:not(:disabled)) { cursor: pointer; }
+button:disabled { cursor: not-allowed; opacity: 0.48; }
+button:focus-visible, textarea:focus-visible, input:focus-visible, label:has(input:focus-visible) {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 3px;
+}
+::selection { color: var(--color-on-accent); background: var(--color-accent); }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: var(--color-scrollbar); border: 2px solid transparent; border-radius: 8px; background-clip: padding-box; }
+::-webkit-scrollbar-track { background: transparent; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
+}
