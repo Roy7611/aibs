@@ -248,6 +248,12 @@ interface AnswerSelection {
 
 type QuoteToolAction = QuoteStance
 
+function rangeText(range: Range) {
+  const content = range.cloneContents()
+  content.querySelectorAll('.answer-quote-bubble, button').forEach((node) => node.remove())
+  return content.textContent || ''
+}
+
 function AnswerCard({ roundId, agentId, answer, annotations, highlightAnnotations, collapsed, reading, retryDisabled, onOpen, onCopy, onToolAction, onEditAnnotation, onDeleteAnnotation, onQuoteAnnotation, onToggleCollapsed, onToggleRead, onSkip, onRetry, onDelete }: {
   roundId: string
   agentId: AgentId
@@ -295,6 +301,8 @@ function AnswerCard({ roundId, agentId, answer, annotations, highlightAnnotation
   const waitingText = phase === 'connecting' ? '正在连接 AI 网页…' : phase === 'streaming' ? '正在接收回答…' : '正在思考，等待首个回答…'
   const [selection, setSelection] = useState<AnswerSelection | null>(null)
   const [annotationsExpanded, setAnnotationsExpanded] = useState(true)
+  const contentRef = useRef<HTMLDivElement>(null)
+  const selectionMouseDownRef = useRef(false)
 
   function closeSelection() {
     setSelection(null)
@@ -316,19 +324,13 @@ function AnswerCard({ roundId, agentId, answer, annotations, highlightAnnotation
     return () => window.removeEventListener('scroll', close, true)
   }, [selection])
 
-  function rangeText(range: Range) {
-    const content = range.cloneContents()
-    content.querySelectorAll('.answer-quote-bubble, button').forEach((node) => node.remove())
-    return content.textContent || ''
-  }
-
-  function captureSelection(element: HTMLElement) {
+  const captureSelection = useCallback((element: HTMLElement) => {
     const current = window.getSelection()
-    if (!current || current.isCollapsed || current.rangeCount === 0) { closeSelection(); return }
+    if (!current || current.isCollapsed || current.rangeCount === 0) { setSelection(null); return }
     const range = current.getRangeAt(0)
-    if (!element.contains(range.commonAncestorContainer)) { closeSelection(); return }
+    if (!element.contains(range.commonAncestorContainer)) { setSelection(null); return }
     const quote = rangeText(range).trim()
-    if (!quote) { closeSelection(); return }
+    if (!quote) { setSelection(null); return }
     const before = range.cloneRange()
     before.selectNodeContents(element)
     before.setEnd(range.startContainer, range.startOffset)
@@ -347,7 +349,21 @@ function AnswerCard({ roundId, agentId, answer, annotations, highlightAnnotation
       left: Math.max(8, Math.min(window.innerWidth - 448, rect.left)),
       rects,
     })
-  }
+  }, [])
+
+  useEffect(() => {
+    const finishSelection = (event: MouseEvent) => {
+      if (event.button !== 0 || !selectionMouseDownRef.current) return
+      selectionMouseDownRef.current = false
+      const element = contentRef.current
+      if (!element) return
+      requestAnimationFrame(() => {
+        if (element.isConnected) captureSelection(element)
+      })
+    }
+    document.addEventListener('mouseup', finishSelection)
+    return () => document.removeEventListener('mouseup', finishSelection)
+  }, [captureSelection])
 
   function choose(action: QuoteToolAction) {
     if (!selection) return
@@ -391,7 +407,8 @@ function AnswerCard({ roundId, agentId, answer, annotations, highlightAnnotation
       </>}
       {html ? <div
         className={`answer-content ${phase === 'streaming' ? 'streaming' : ''}`}
-        onMouseUp={(event) => captureSelection(event.currentTarget)}
+        ref={contentRef}
+        onMouseDown={(event) => { selectionMouseDownRef.current = event.button === 0 }}
         onClick={(event) => {
           const annotationButton = (event.target as HTMLElement).closest<HTMLElement>('[data-annotation-edit]')
           if (annotationButton) {
@@ -405,7 +422,8 @@ function AnswerCard({ roundId, agentId, answer, annotations, highlightAnnotation
           if (anchor.href) window.open(anchor.href, '_blank', 'noopener,noreferrer')
         }}
         dangerouslySetInnerHTML={{ __html: html }}
-      /> : <div className={`answer-content ${phase === 'streaming' ? 'streaming' : ''}`} onMouseUp={(event) => captureSelection(event.currentTarget)}>
+      /> : <div className={`answer-content ${phase === 'streaming' ? 'streaming' : ''}`} ref={contentRef}
+        onMouseDown={(event) => { selectionMouseDownRef.current = event.button === 0 }}>
         {answer.text || (answer.status === 'running' || answer.status === 'idle'
           ? <span className={`answer-waiting ${phase || ''}`}><span className="answer-waiting-pulse" />{waitingText}</span>
           : '尚未收到回答')}

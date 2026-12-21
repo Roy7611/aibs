@@ -20,6 +20,7 @@ const context = await chromium.launchPersistentContext(profile, {
 })
 const errors = []
 const quote = '1. 目标客户：先锁定细分客户群。'
+const readingQuote = '你更偏“AI 风险过滤”还是“实践试错结果”？'
 const note = '先按企业研发部门验证，暂不扩大到所有行业。'
 
 try {
@@ -32,7 +33,7 @@ try {
   await page.goto(`chrome-extension://${extensionId}/workspace/index.html`)
   await page.getByText('从一个值得想清楚的问题开始').waitFor()
 
-  await page.evaluate(async (sourceQuote) => {
+  await page.evaluate(async ({ sourceQuote, focusQuote }) => {
     const now = new Date().toISOString()
     const topic = {
       id: 'quote-highlight-topic', projectId: 'project-default', title: '引用高亮与批注关联测试', createdAt: now, updatedAt: now,
@@ -41,8 +42,8 @@ try {
         id: 'quote-source-round', prompt: '如何确定目标客户？', createdAt: now, stage: 'think', attachments: [],
         answers: {
           deepseek: {
-            status: 'done', error: '', url: '', text: `${sourceQuote}\n先验证一个细分场景，再逐步扩展。`,
-            html: `<p><strong>1. 目标客户：</strong>先锁定细分客户群。</p><p>先验证一个细分场景，再逐步扩展。</p>`,
+            status: 'done', error: '', url: '', text: `${sourceQuote}\n先验证一个细分场景，再逐步扩展。\n${focusQuote}`,
+            html: `<p><strong>1. 目标客户：</strong>先锁定细分客户群。</p><p>先验证一个细分场景，再逐步扩展。</p><p>你更偏<strong>“AI 风险过滤”</strong>还是<strong>“实践试错结果”</strong>？</p>`,
           },
         },
       }],
@@ -64,7 +65,7 @@ try {
     db.close()
     localStorage.setItem('aibs-active-topic', topic.id)
     localStorage.setItem('aibs-active-project', topic.projectId)
-  }, quote)
+  }, { sourceQuote: quote, focusQuote: readingQuote })
   await page.reload()
 
   const sourceCard = page.locator('#quote-source-round-deepseek')
@@ -75,7 +76,9 @@ try {
     const selection = window.getSelection()
     selection.removeAllRanges()
     selection.addRange(range)
-    element.closest('.answer-content').dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+    const content = element.closest('.answer-content')
+    content.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))
+    document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }))
   })
   await page.locator('.selection-toolbar').waitFor()
   assert.equal(await page.locator('.selection-toolbar > button').count(), 4)
@@ -167,7 +170,9 @@ try {
     const selection = window.getSelection()
     selection.removeAllRanges()
     selection.addRange(range)
-    element.closest('.answer-content').dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+    const content = element.closest('.answer-content')
+    content.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))
+    document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }))
   })
   await page.locator('.selection-toolbar').waitFor()
   await page.getByRole('button', { name: '批注', exact: true }).click()
@@ -186,7 +191,9 @@ try {
     const selection = window.getSelection()
     selection.removeAllRanges()
     selection.addRange(range)
-    element.closest('.answer-content').dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+    const content = element.closest('.answer-content')
+    content.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))
+    document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }))
   })
   await page.locator('.selection-toolbar').waitFor()
   await page.getByRole('button', { name: '赞同', exact: true }).click()
@@ -207,6 +214,38 @@ try {
   await page.locator('#quote-source-round-deepseek .answer-content').waitFor()
   assert.equal(await page.locator('#quote-source-round-deepseek .answer-annotation.agree').count(), 0, '删除后刷新不得恢复批注')
 
+  const readingCard = page.locator('#quote-source-round-deepseek')
+  await readingCard.getByRole('button', { name: '整栏阅读', exact: true }).click()
+  assert.match(await readingCard.getAttribute('class'), /reading/)
+  const drag = await readingCard.locator('.answer-content p').last().evaluate((element) => {
+    const range = document.createRange()
+    range.selectNodeContents(element)
+    const rects = Array.from(range.getClientRects()).filter((rect) => rect.width > 0 && rect.height > 0)
+    const first = rects[0]
+    const last = rects[rects.length - 1]
+    return {
+      startX: first.left + 2,
+      startY: first.top + first.height / 2,
+      endX: last.right - 2,
+      endY: last.top + last.height / 2,
+    }
+  })
+  await page.mouse.move(drag.startX, drag.startY)
+  await page.mouse.down()
+  await page.mouse.move(drag.endX, drag.endY, { steps: 24 })
+  await page.mouse.up()
+  await page.locator('.selection-toolbar').waitFor()
+  assert.ok(await readingCard.locator('.selection-highlight').count() > 0, '整栏阅读中真实拖选后必须显示原文高亮')
+  await readingCard.screenshot({ path: path.join(output, 'reading-selection-active.png') })
+  await page.getByRole('button', { name: '赞同', exact: true }).click()
+  await readingCard.locator('.answer-annotation.agree').waitFor()
+  assert.equal(await readingCard.locator('.answer-quote-bubble.agree').count(), 1)
+  await readingCard.locator('.answer-annotation.agree').getByRole('button', { name: '原文出处', exact: true }).click()
+  assert.match(await readingCard.locator('.answer-quote-highlight.agree').first().getAttribute('class'), /source-located/)
+  await readingCard.getByRole('button', { name: '退出整栏', exact: true }).click()
+  assert.equal(await readingCard.locator('.answer-annotation.agree').count(), 1, '退出整栏后赞同批注仍应保留')
+  assert.equal((await readingCard.locator('.answer-quote-highlight.agree').allInnerTexts()).join(''), readingQuote)
+
   assert.deepEqual(errors, [])
   console.log(JSON.stringify({
     result: 'PASS',
@@ -218,6 +257,9 @@ try {
     survivesReload: true,
     bubbleReopensSavedNote: true,
     collapsibleAnnotations: true,
+    mouseupOutsideContent: true,
+    readingMouseSelection: true,
+    readingAgreePersisted: true,
     consoleErrors: errors.length,
   }, null, 2))
 } finally {
