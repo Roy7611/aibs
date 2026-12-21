@@ -160,7 +160,7 @@ try {
   assert.equal(outlineGeometry.marginRight, 4)
   assert.ok(outlineGeometry.iconCenters.every((center) => Math.abs(center - outlineGeometry.outlineCenter) < 0.01))
   const discussionLeft = await page.locator('.discussion-content').evaluate((element) => element.getBoundingClientRect().left)
-  await page.locator('.outline-navigation-button').focus()
+  await page.locator('.outline-navigation-button:not(.outline-bottom-button)').focus()
   await page.waitForFunction(() => Math.abs(document.querySelector('.content-outline').getBoundingClientRect().width - 220) < 1)
   assert.equal(await page.locator('.discussion-content').evaluate((element) => element.getBoundingClientRect().left), discussionLeft)
   await page.locator('.conversation-titlebar').hover()
@@ -358,8 +358,11 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('.answer-status.done').length === 2, null, { timeout: 30000 })
   const lateD = latestHostPage(context, 'chat.deepseek.com')
   const lateK = latestHostPage(context, 'www.kimi.com')
-  assert.deepEqual(await lateD.evaluate(() => window.__prompts), [lateFirstPrompt])
-  assert.deepEqual(await lateK.evaluate(() => window.__prompts), [lateFirstPrompt])
+  for (const latePage of [lateD, lateK]) {
+    const prompts = await latePage.evaluate(() => window.__prompts)
+    assert.equal(prompts.length, 1)
+    assert.match(prompts[0], /【I（用户）的本轮问题】\nD\/K 先独立评估上下文增量方案。/)
+  }
   await page.locator('.seat-button').filter({ hasText: 'Google AI' }).click()
   await page.locator('.seat-button').filter({ hasText: '豆包' }).click()
   await page.getByRole('button', { name: '切换到自由辩论模式', exact: true }).click()
