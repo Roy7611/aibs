@@ -135,10 +135,28 @@ try {
   await roundSection.locator('.round-collapse-button').click()
   assert.equal(await collapsibleCards.evaluateAll((cards) => cards.every((element) => !element.classList.contains('collapsed'))), true, '轮次按钮没有展开全部回答。')
 
+  const tableLayouts = await workspace.locator('.answer-content .markdown-table').evaluateAll((wrappers) => wrappers.map((wrapper) => {
+    const table = wrapper.querySelector('table')
+    return {
+      display: getComputedStyle(wrapper).display,
+      wrapperWidth: wrapper.getBoundingClientRect().width,
+      contentWidth: wrapper.parentElement?.getBoundingClientRect().width || 0,
+      fontSize: table ? Number.parseFloat(getComputedStyle(table).fontSize) : 0,
+    }
+  }))
+  assert.ok(tableLayouts.length > 0, '没有找到可验证的回答表格。')
+  tableLayouts.forEach((layout) => {
+    assert.equal(layout.display, 'block', '表格外层不应再使用收缩的 table 布局。')
+    assert.ok(Math.abs(layout.wrapperWidth - layout.contentWidth) <= 2, `表格未占满正文宽度：${JSON.stringify(layout)}`)
+    assert.ok(layout.fontSize >= 13.4, `表格字号仍然过小：${JSON.stringify(layout)}`)
+  })
+  await workspace.locator('.answers-grid.debate-stream .answer-card[data-agent="kimi"] .markdown-table').first().scrollIntoViewIfNeeded()
+  await workspace.screenshot({ path: 'test-results/table-rendering-fixed.png' })
+
   await scroller.evaluate((element, top) => element.scrollTo({ top, behavior: 'instant' }), originalTop)
   assert.deepEqual(errors, [], '浏览器控制台存在错误。')
   assert.deepEqual(missing, [], '页面存在 404 请求。')
-  console.log(JSON.stringify({ result: 'PASS', stickyHeader: true, collapsedStickyHeader: true, headerCollapseAndExpand: true, collapsedActionsOneRow: true, previewExpand: true, readingModeToggle: true, stickyReadingSeatSwitch: true, singleReadingCard: true, roundCollapseAll: true, roundExpandAll: true, noRoundSummary: true, consoleErrors: errors.length, notFound: missing.length }, null, 2))
+  console.log(JSON.stringify({ result: 'PASS', stickyHeader: true, collapsedStickyHeader: true, headerCollapseAndExpand: true, collapsedActionsOneRow: true, previewExpand: true, readingModeToggle: true, stickyReadingSeatSwitch: true, singleReadingCard: true, roundCollapseAll: true, roundExpandAll: true, noRoundSummary: true, tableFullWidth: true, tableReadableFontSize: true, consoleErrors: errors.length, notFound: missing.length }, null, 2))
 } finally {
   await browser.close()
 }
