@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AI头脑风暴</title>
+    <link rel="stylesheet" href="sidepanel.css" />
+  </head>
+  <body>
+    <header class="app-header">
+      <div class="brand">
+        <img class="brand-mark" src="./aibs-logo.svg" alt="" aria-hidden="true" />
+        <div><strong>AI头脑风暴</strong><span>网页版驱动 · 无需 API Key</span></div>
+      </div>
+      <button id="new-session" class="text-button" type="button">新讨论</button>
+    </header>
+
+    <main>
+      <section class="composer" aria-labelledby="composer-title">
+        <div class="composer-heading">
+          <h1 id="composer-title">一次提问，两份独立思考</h1>
+          <button id="diagnose" class="text-button" type="button">检测网页</button>
+        </div>
+        <label class="sr-only" for="prompt">向 D、K 提问</label>
+        <textarea id="prompt" rows="5" maxlength="12000" placeholder="例如：研发世界级四向车调度系统，要学习哪些知识？从何入手？请各自给出完整路线。"></textarea>
+        <div class="composer-footer">
+          <span>Ctrl / ⌘ + Enter 发送</span>
+          <button id="ask" class="primary-button" type="button" disabled>同时问 D、K</button>
+        </div>
+        <p class="privacy-note">使用你当前浏览器的登录状态。首次会打开两个后台标签页，不经过中转服务器。</p>
+      </section>
+
+      <div id="notice" class="notice" role="status" hidden></div>
+      <section id="thread" class="thread" aria-label="脑暴讨论"></section>
+      <div id="empty" class="empty-state">
+        <strong>D、K 各自回答，互不影响</strong>
+        <p>后续追问会沿用各自网页里的对话上下文，你不需要再复制粘贴。</p>
+      </div>
+    </main>
+    <script src="vendor/purify.min.js"></script>
+    <script src="sidepanel.js"></script>
+  </body>
+</html>

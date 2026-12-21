@@ -1,0 +1,12 @@
+version: v2
+title: AI脑暴 Logo
+size: [512, 512]
+theme:
+  colors:
+    ink: "#111C2E"
+    paper: "#F7FAFC"
+    mint: "#50E3C2"
+    amber: "#FFC857"
+    coral: "#FF7480"
+pages:
+  - pages/1_logo.page

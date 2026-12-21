@@ -1,0 +1,44 @@
+AI头脑风暴浏览器扩展
+
+第三方选择器配置来源：
+https://github.com/Naim-Bijapure/ai-council
+具体目录：config/selectors/deepseek.json 与 config/selectors/kimi.json
+本项目按自身需求进行了精简和修改。
+
+原项目许可：MIT License
+Copyright (c) 2026 Naim Bijapure
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+第三方富文本安全清理组件：DOMPurify
+https://github.com/cure53/DOMPurify
+许可：Apache License 2.0 或 Mozilla Public License 2.0，完整许可文本随扩展放在 vendor 目录。
+
+DeepSeek、Kimi 及其他产品名称归各自权利人所有。本扩展不是这些产品的官方扩展。使用第三方网站时须遵守其服务条款。
+
+
+席位图标来源（仅用于标识对应服务，不代表官方背书）：
+- DeepSeek：https://github.com/deepseek-ai.png（DeepSeek 官方 GitHub 组织头像）
+- Kimi：https://www.kimi.com/favicon.ico（Kimi 官方网页图标）
+- Google：https://github.com/google.png（Google 官方 GitHub 组织头像）
+- 千问：https://github.com/QwenLM.png（Qwen 官方 GitHub 组织头像）
+- 腾讯元宝：https://yuanbao.tencent.com/favicon.ico（腾讯元宝官方网页图标）
+- ChatGPT：https://openai.com/favicon.ico（OpenAI 官方网页图标）
+- 豆包、Claude：本项目绘制的本地文字标识，不是官方 Logo。
+相关图标和商标权利归各自权利人所有。
