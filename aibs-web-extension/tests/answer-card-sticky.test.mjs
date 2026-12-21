@@ -101,8 +101,23 @@ try {
   await scroller.evaluate((element, top) => element.scrollTo({ top: top + 600, behavior: 'instant' }), start)
   await card.getByRole('button', { name: '整栏阅读', exact: true }).click()
   await workspace.waitForFunction(() => document.querySelector('.answer-card.reading[data-agent="chatgpt"]'))
-  await card.getByRole('button', { name: '退出整栏', exact: true }).click()
-  assert.equal(await card.evaluate((element) => element.classList.contains('reading')), false)
+  const readingRound = card.locator('xpath=ancestor::section[contains(concat(" ", normalize-space(@class), " "), " discussion-round ")][1]')
+  const otherCard = readingRound.locator('.answer-card:not(.reading):has(.answer-read-button)').first()
+  const otherCardId = await otherCard.getAttribute('id')
+  const stableOtherCard = workspace.locator(`#${otherCardId}`)
+  await workspace.waitForTimeout(250)
+  const miniHeaderSticky = await otherCard.evaluate((element) => ({
+    headerTop: element.querySelector('.answer-header').getBoundingClientRect().top,
+    rootTop: document.querySelector('.conversation-scroll').getBoundingClientRect().top,
+  }))
+  assert.ok(Math.abs(miniHeaderSticky.headerTop - miniHeaderSticky.rootTop) <= 2, `其他席位头未在聚焦模式中吸顶：${JSON.stringify(miniHeaderSticky)}`)
+  await workspace.screenshot({ path: 'test-results/reading-seat-switch-sticky.png' })
+  await otherCard.locator('.answer-read-button').click()
+  await workspace.waitForFunction((id) => document.getElementById(id)?.classList.contains('reading') && !document.querySelector('.answer-card.reading[data-agent="chatgpt"]'), otherCardId)
+  assert.equal(await stableOtherCard.evaluate((element) => element.classList.contains('reading')), true, '点击其他席位后没有切换阅读对象。')
+  assert.equal(await card.evaluate((element) => element.classList.contains('reading')), false, '切换后仍保留了上一个整栏阅读席位。')
+  await stableOtherCard.getByRole('button', { name: '退出整栏', exact: true }).click()
+  assert.equal(await stableOtherCard.evaluate((element) => element.classList.contains('reading')), false)
 
   const roundSection = card.locator('xpath=ancestor::section[contains(concat(" ", normalize-space(@class), " "), " discussion-round ")][1]')
   const roundId = await roundSection.getAttribute('id')
@@ -123,7 +138,7 @@ try {
   await scroller.evaluate((element, top) => element.scrollTo({ top, behavior: 'instant' }), originalTop)
   assert.deepEqual(errors, [], '浏览器控制台存在错误。')
   assert.deepEqual(missing, [], '页面存在 404 请求。')
-  console.log(JSON.stringify({ result: 'PASS', stickyHeader: true, collapsedStickyHeader: true, headerCollapseAndExpand: true, collapsedActionsOneRow: true, previewExpand: true, readingModeToggle: true, roundCollapseAll: true, roundExpandAll: true, noRoundSummary: true, consoleErrors: errors.length, notFound: missing.length }, null, 2))
+  console.log(JSON.stringify({ result: 'PASS', stickyHeader: true, collapsedStickyHeader: true, headerCollapseAndExpand: true, collapsedActionsOneRow: true, previewExpand: true, readingModeToggle: true, stickyReadingSeatSwitch: true, singleReadingCard: true, roundCollapseAll: true, roundExpandAll: true, noRoundSummary: true, consoleErrors: errors.length, notFound: missing.length }, null, 2))
 } finally {
   await browser.close()
 }

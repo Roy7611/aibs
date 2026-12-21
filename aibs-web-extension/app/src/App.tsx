@@ -679,6 +679,15 @@ export default function App() {
     })
   }
 
+  function toggleReadingCard(roundId: string, agentId: AgentId, agentIds: AgentId[]) {
+    setReadingCards((current) => {
+      const entering = !current[`${roundId}-${agentId}`]
+      const next = { ...current }
+      agentIds.forEach((id) => { next[`${roundId}-${id}`] = entering && id === agentId })
+      return next
+    })
+  }
+
   function updateMention(value: string, caret: number) {
     const match = value.slice(0, caret).match(/@([^\s@]*)$/)
     if (!match || match.index === undefined) {
@@ -1919,7 +1928,7 @@ export default function App() {
                             onDeleteAnnotation={(annotation) => void deleteAnnotation(round, annotation)}
                             onQuoteAnnotation={(annotation) => addQuoteToComposer(annotation, annotationPrompt(annotation))}
                             onToggleCollapsed={() => setCollapsedCards((current) => ({ ...current, [`${round.id}-${id}`]: !current[`${round.id}-${id}`] }))}
-                            onToggleRead={() => setReadingCards((current) => ({ ...current, [`${round.id}-${id}`]: !current[`${round.id}-${id}`] }))}
+                            onToggleRead={() => toggleReadingCard(round.id, id, answerSeatIds)}
                             onSkip={(agentId) => void skipAgent(agentId)}
                             onRetry={() => void retryAnswer(round, id)}
                             onDelete={() => void deleteAnswer(round, id)}

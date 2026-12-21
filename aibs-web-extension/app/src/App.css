@@ -298,7 +298,7 @@
 .answers-grid.has-reading .answer-card { flex: 0 0 46px; min-height: 132px; }
 .answers-grid.has-reading .answer-card.reading { flex: 1 1 0; min-width: 0; }
 .answers-grid.has-reading .answer-seat-placeholder { display: none; }
-.answers-grid.has-reading .answer-card:not(.reading) .answer-header { position: static; min-height: 130px; flex-direction: column; gap: 7px; padding: 8px; border-bottom: 0; }
+.answers-grid.has-reading .answer-card:not(.reading) .answer-header { position: sticky; top: 0; min-height: 130px; flex-direction: column; gap: 7px; padding: 8px; border-bottom: 0; }
 .answers-grid.has-reading .answer-card:not(.reading) .answer-header > div,
 .answers-grid.has-reading .answer-card:not(.reading) .answer-status,
 .answers-grid.has-reading .answer-card:not(.reading) .answer-delete-button,
