@@ -74,6 +74,20 @@ try {
   assert.ok(previewHeight <= 145, `收起后的内容过高：${previewHeight}`)
   await workspace.screenshot({ path: 'test-results/answer-card-collapsed.png' })
 
+  const collapsedRange = await card.evaluate((element) => ({
+    cardHeight: element.getBoundingClientRect().height,
+    gridHeight: element.parentElement.getBoundingClientRect().height,
+  }))
+  assert.ok(Math.abs(collapsedRange.cardHeight - collapsedRange.gridHeight) <= 2, `收起卡片未覆盖本轮吸顶范围：${JSON.stringify(collapsedRange)}`)
+  await scroller.evaluate((element, top) => element.scrollTo({ top: top + 600, behavior: 'instant' }), start)
+  await workspace.waitForTimeout(200)
+  const collapsedSticky = await card.evaluate((element) => ({
+    headerTop: element.querySelector('.answer-header').getBoundingClientRect().top,
+    rootTop: document.querySelector('.conversation-scroll').getBoundingClientRect().top,
+  }))
+  assert.ok(Math.abs(collapsedSticky.headerTop - collapsedSticky.rootTop) <= 2, `收起后头部提前退出吸顶：${JSON.stringify(collapsedSticky)}`)
+  await workspace.screenshot({ path: 'test-results/answer-header-collapsed-sticky.png' })
+
   await card.getByRole('button', { name: '展开 ChatGPT 回答', exact: true }).click()
   await card.locator('.answer-expand-preview').waitFor({ state: 'detached' })
   assert.equal(await card.evaluate((element) => element.classList.contains('collapsed')), false)
@@ -93,7 +107,7 @@ try {
   await scroller.evaluate((element, top) => element.scrollTo({ top, behavior: 'instant' }), originalTop)
   assert.deepEqual(errors, [], '浏览器控制台存在错误。')
   assert.deepEqual(missing, [], '页面存在 404 请求。')
-  console.log(JSON.stringify({ result: 'PASS', stickyHeader: true, headerCollapseAndExpand: true, collapsedActionsOneRow: true, previewExpand: true, readingModeToggle: true, consoleErrors: errors.length, notFound: missing.length }, null, 2))
+  console.log(JSON.stringify({ result: 'PASS', stickyHeader: true, collapsedStickyHeader: true, headerCollapseAndExpand: true, collapsedActionsOneRow: true, previewExpand: true, readingModeToggle: true, consoleErrors: errors.length, notFound: missing.length }, null, 2))
 } finally {
   await browser.close()
 }

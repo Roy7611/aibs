@@ -343,6 +343,10 @@
 .answer-card.collapsed .answer-content { min-height: 0; max-height: 144px; overflow: hidden; }
 .answer-card.collapsed .answer-actions { flex-wrap: nowrap; }
 .answer-card.collapsed .answer-annotations, .answer-card.collapsed .answer-attachments { display: none; }
+.answers-grid:not(.debate-stream):not(.has-reading) .answer-card.collapsed { align-self: stretch; background: transparent; border-color: transparent; }
+.answers-grid:not(.debate-stream):not(.has-reading) .answer-card.collapsed .answer-header { border: 1px solid var(--color-border); border-radius: 8px 8px 0 0; }
+.answers-grid:not(.debate-stream):not(.has-reading) .answer-card.collapsed .answer-content { background: var(--color-sidebar); border-right: 1px solid var(--color-border); border-left: 1px solid var(--color-border); }
+.answers-grid:not(.debate-stream):not(.has-reading) .answer-card.collapsed .answer-actions { background: var(--color-sidebar); border-right: 1px solid var(--color-border); border-bottom: 1px solid var(--color-border); border-left: 1px solid var(--color-border); border-radius: 0 0 8px 8px; }
 .answer-content > :first-child { margin-top: 0; }
 .answer-content > :last-child { margin-bottom: 0; }
 .answer-content p, .answer-content .paragraph { margin: 0 0 12px; }
