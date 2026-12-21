@@ -99,16 +99,24 @@ try {
   await page.locator('.discussion-round').nth(2).locator('.moderation-summary').waitFor()
   await ask('是否赞成先开展小规模验证', 'vote')
   await page.locator('.discussion-round').nth(3).waitFor()
+  await ask('下一轮是否继续补充验证证据', 'vote')
+  await page.locator('.discussion-round').nth(4).waitFor()
 
   const asks = await page.evaluate(() => window.__goalAsks)
-  assert.equal(asks.length, 4)
+  assert.equal(asks.length, 5)
   for (const [index, message] of asks.entries()) {
     for (const agentId of message.agentIds) {
       const packet = message.promptByAgent[agentId]
-      assert.ok(packet.includes(`【研究目标】\n${goal}`), `第 ${index + 1} 轮 ${agentId} 应收到研究目标`)
       assert.ok(packet.includes(message.prompt), `第 ${index + 1} 轮 ${agentId} 仍应收到本轮问题`)
+      if (index === 0) assert.ok(packet.includes(`【研究目标】\n${goal}`), `${agentId} 首次入题应收到研究目标`)
+      else assert.doesNotMatch(packet, /【席位代号】|固定席位|【研究目标】/, `${agentId} 续问不得重复固定说明和研究目标`)
     }
   }
+  const followUp = asks[1].promptByAgent.deepseek
+  assert.equal(followUp, '【I（用户）的本轮问题】\n继续分析最关键的验证步骤', '连续独立追问只发送本轮新问题')
+  assert.doesNotMatch(followUp, /deepseek 的回答|【独立上下文】|【回答要求】/, '不得把席位自己的旧回答和固定要求重复发回')
+  assert.match(asks[4].promptByAgent.deepseek, /【共享纪要引用】/)
+  assert.doesNotMatch(asks[4].promptByAgent.deepseek, /【首席 【D】的共享纪要/)
   assert.notEqual(asks[0].promptByAgent.deepseek, genericQuestion, '独立首轮不得只发送泛化问题')
   assert.match(asks[0].promptByAgent.deepseek, /【研究目标】[\s\S]*【I（用户）的本轮问题】/)
   assert.deepEqual(errors, [])
@@ -116,9 +124,10 @@ try {
   console.log(JSON.stringify({
     result: 'PASS',
     independentFirstRoundIncludesTopicGoal: true,
-    independentFollowUpIncludesTopicGoal: true,
-    debateIncludesTopicGoal: true,
-    voteIncludesTopicGoal: true,
+    topicGoalPersistsWithoutResending: true,
+    continuousThinkSkipsRepeatedSetup: true,
+    ownAnswerNotEchoedBack: true,
+    unchangedBriefSentByReference: true,
     originalQuestionPreserved: true,
     consoleErrors: errors.length,
   }, null, 2))

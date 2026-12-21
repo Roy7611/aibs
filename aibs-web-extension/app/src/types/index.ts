@@ -104,6 +104,8 @@ export interface SeatDelivery {
   briefVersion: number
   lastEventSeq: number
   mode?: DiscussionStage
+  /** 首次席位说明、席位目录与研究目标的版本；一致时续问不再重复发送。 */
+  setupKey?: string
   updatedAt: string
 }
 
@@ -133,6 +135,7 @@ export type DiscussionEventDraft = Omit<DiscussionEvent, 'seq'> & { seq?: number
 
 export interface ContextPacket {
   prompt: string
+  setupKey: string
   briefVersion: number
   includesBrief: boolean
   fullSnapshot: boolean

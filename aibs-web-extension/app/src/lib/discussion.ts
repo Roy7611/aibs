@@ -304,32 +304,40 @@ export function buildContextPackets(
   const packets = {} as Record<AgentId, ContextPacket>
 
   for (const agentId of selected) {
+    const delivery = topic.deliveries?.[agentId]
+    const setupKey = JSON.stringify([topicTitle, directory])
+    const reuseSetup = !!delivery?.setupKey && delivery.setupKey === setupKey
+    const setupSection = reuseSetup ? '' : `你是 AI 头脑风暴中的固定席位 ${formatSeatTag(AGENT_SEAT_CODES[agentId])}，昵称“${seatNickname(topic, agentId)}”。\n【席位代号】\n${directory}`
+    const currentGoalSection = reuseSetup ? '' : goalSection
+
     if (mode !== 'think') {
-      const delivery = topic.deliveries?.[agentId]
       const reuseBrief = !!aiBrief && !!delivery && delivery.mode !== 'think' && delivery.briefVersion === aiBrief.version
       const allVerdictEvents = previousEvents.filter((event) => event.actorType === 'user' && normalizeDiscussionStage(event.stage) === 'vote' && event.kind === 'milestone')
-      const verdictEvents = reuseBrief
-        ? allVerdictEvents.filter((event) => event.seq > delivery!.lastEventSeq)
-        : allVerdictEvents.slice(-3)
+      // 新版完整纪要已经包含用户裁决；只有沿用旧纪要时才补新增裁决。
+      const verdictEvents = reuseBrief ? allVerdictEvents.filter((event) => event.seq > delivery!.lastEventSeq) : []
+      const modeChanged = delivery?.mode !== mode
+      const showModeInstruction = modeChanged || !reuseSetup
       const modeInstruction = mode === 'debate'
         ? '当前处于自由辩论模式。首席 AI 的共享纪要是唯一共享上下文；针对其中的观点评价、反驳或补充依据，引用时必须使用【D】这种完整席位标记，不要只写 D，也不要代替用户裁决。'
         : '当前处于投票表决模式。各席位独立投票，其他席位本轮选票均未提供，禁止跟风或猜测别人的选择。'
       const sections = [
-        `你是 AI 头脑风暴中的固定席位 ${formatSeatTag(AGENT_SEAT_CODES[agentId])}，昵称“${seatNickname(topic, agentId)}”。\n${modeInstruction}\n【席位代号】\n${directory}`,
-        goalSection,
+        setupSection,
+        showModeInstruction ? modeInstruction : '',
+        currentGoalSection,
         aiBrief
           ? reuseBrief
             ? `【共享纪要引用】\n沿用本对话此前的首席 ${formatSeatTag(AGENT_SEAT_CODES[aiBrief.authorId!])}纪要 v${aiBrief.version}，原文不重复发送。\n如当前对话中看不到该纪要，请明确说明，不要编造。`
             : `【首席 ${formatSeatTag(AGENT_SEAT_CODES[aiBrief.authorId!])}的共享纪要 v${aiBrief.version}】\n${aiBrief.text}`
           : '【首席 AI 共享纪要】\n暂不可用。不要虚构其他席位观点。',
-        verdictEvents.length ? `【${reuseBrief ? '新增用户裁决原文' : '用户裁决原文'}】\n${verdictEvents.map(formatEvent).join('\n\n')}` : '',
+        verdictEvents.length ? `【新增用户裁决原文】\n${verdictEvents.map(formatEvent).join('\n\n')}` : '',
         `【I（用户）的${mode === 'vote' ? '本轮表决项' : '本轮问题'}】\n${question}`,
         mode === 'vote'
           ? '【表决格式】\n只输出两行：\n第一行必须是“表决：赞成”“表决：反对”或“表决：弃权”。\n第二行写“理由：你的判断依据”。\n信息不足时选择弃权，不要输出其他席位可能的投票。'
-          : '【回答要求】\n请直接回答本轮问题。首席纪要未涵盖的信息不得编造；需要查看原文时明确说明。',
+          : showModeInstruction ? '【回答要求】\n请直接回答本轮问题。首席纪要未涵盖的信息不得编造；需要查看原文时明确说明。' : '',
       ].filter(Boolean)
       packets[agentId] = {
         prompt: sections.join('\n\n'),
+        setupKey,
         briefVersion,
         includesBrief: !!aiBrief && !reuseBrief,
         fullSnapshot: false,
@@ -339,23 +347,25 @@ export function buildContextPackets(
         sourceSeatCodes: [],
         throughEventSeq: currentUserEvent.seq,
         preview: aiBrief
-          ? `${AGENT_SEAT_CODES[agentId]}｜${reuseBrief ? '沿用' : '首席'}纪要 v${aiBrief.version}${verdictEvents.length ? `＋${reuseBrief ? '新增' : ''}裁决` : ''}${mode === 'vote' ? '＋独立投票' : '＋本轮问题'}`
+          ? `${AGENT_SEAT_CODES[agentId]}｜${reuseBrief ? '沿用' : '首席'}纪要 v${aiBrief.version}${verdictEvents.length ? '＋新增裁决' : ''}${mode === 'vote' ? '＋独立投票' : '＋本轮问题'}`
           : `${AGENT_SEAT_CODES[agentId]}｜等待首席纪要`,
       }
       continue
     }
 
-    const delivery = topic.deliveries?.[agentId]
     const hasOwnThinkAnswers = previousEvents.some((event) => event.actorType === 'agent' && event.actorId === agentId && event.status === 'done' && normalizeDiscussionStage(event.stage) === 'think')
-    const independentFirstRound = !hasOwnThinkAnswers
-    const fullSnapshot = !independentFirstRound && (!delivery || delivery.mode !== 'think')
+    const independentFirstRound = !delivery && !hasOwnThinkAnswers
+    const fullSnapshot = !delivery && !independentFirstRound
     const candidates = independentFirstRound ? previousEvents.filter((event) => {
       if (event.actorType !== 'user' || normalizeDiscussionStage(event.stage) !== 'think') return false
       const addressed = resolveMentionedAgents(event.text, topic.selectedAgentIds)
       return !addressed || addressed.includes(agentId)
     }) : previousEvents.filter((event) => {
       if (normalizeDiscussionStage(event.stage) !== 'think') return false
-      if (event.actorType === 'agent') return event.actorId === agentId && event.status === 'done' && (fullSnapshot || !delivery || event.seq > delivery.lastEventSeq)
+      if (event.actorType === 'agent') {
+        // 成功回答已经存在于该席位的网页对话中，续问不再回显它自己的答案。
+        return fullSnapshot && event.actorId === agentId && event.status === 'done'
+      }
       if (event.actorType !== 'user') return false
       const addressed = resolveMentionedAgents(event.text, topic.selectedAgentIds)
       if (addressed && !addressed.includes(agentId)) return false
@@ -364,33 +374,32 @@ export function buildContextPackets(
     const { events: includedEvents, omitted } = selectEventsForPrompt(candidates)
     const answerEvents = includedEvents.filter((event) => event.actorType === 'agent' && event.status === 'done')
     const sourceSeatCodes = [...new Set(answerEvents.map((event) => event.seatCode))]
-    let prompt = [
-      goalSection,
-      `【I（用户）的本轮问题】\n${question}`,
-      '【回答要求】\n请围绕研究目标和本轮问题直接回答；研究目标不明确时，先向 I 追问。',
-    ].filter(Boolean).join('\n\n')
-    let preview = `${AGENT_SEAT_CODES[agentId]}｜独立首轮，发送${goalSection ? '研究目标＋' : ''}本轮问题`
-
-    if (!independentFirstRound || includedEvents.length) {
-      const materials = includedEvents.map(formatEvent).join('\n\n') || '暂无新增讨论事件。'
-      const snapshotLabel = independentFirstRound ? '本话题与你相关的独立提问' : fullSnapshot ? '你的独立问答原文快照' : '自你上次成功接收后的新增独立问答'
-      const sections = [
-        `你是 AI 头脑风暴中的固定席位 ${formatSeatTag(AGENT_SEAT_CODES[agentId])}，昵称“${seatNickname(topic, agentId)}”。\n当前处于各抒己见模式，只根据你与 ${formatSeatTag('I')} 的独立问答继续思考；不要假设自己看过其他席位的回答。\n【席位代号】\n${directory}`,
-        goalSection,
-        '【独立上下文】\n下面仅补充你与 I 的相关问答，不包含其他席位观点，也不是首席共享纪要。',
-        omitted ? `【材料说明】\n为控制长度，本次省略较早的 ${omitted} 条独立问答；完整记录仍在本地。` : '',
-        `【${snapshotLabel}】\n${materials}`,
-        `【I（用户）的本轮问题】\n${question}`,
-        '【回答要求】\n请直接回答本轮问题。材料不足时明确说明，不要虚构他人的观点。',
-      ].filter(Boolean)
-      prompt = sections.join('\n\n')
-      preview = independentFirstRound
-        ? `${AGENT_SEAT_CODES[agentId]}｜独立首轮＋${includedEvents.length} 条相关提问＋本轮问题`
-        : `${AGENT_SEAT_CODES[agentId]}｜独立上下文＋${fullSnapshot ? `${includedEvents.length} 条相关问答` : `新增 ${includedEvents.length} 条`}＋本轮问题`
+    const modeChanged = delivery?.mode !== 'think'
+    const showGuide = !reuseSetup || modeChanged
+    const sections = [
+      setupSection,
+      showGuide ? `当前处于各抒己见模式，只根据你与 ${formatSeatTag('I')} 的独立问答继续思考；不要假设自己看过其他席位的回答。` : '',
+      currentGoalSection,
+    ]
+    if (includedEvents.length) {
+      if (independentFirstRound || fullSnapshot) sections.push('【独立上下文】\n下面仅补充你与 I 的相关问答，不包含其他席位观点，也不是首席共享纪要。')
+      if (omitted) sections.push(`【材料说明】\n为控制长度，本次省略较早的 ${omitted} 条独立问答；完整记录仍在本地。`)
+      const snapshotLabel = independentFirstRound ? '本话题与你相关的独立提问' : fullSnapshot ? '你的独立问答原文快照' : '新增独立提问'
+      sections.push(`【${snapshotLabel}】\n${includedEvents.map(formatEvent).join('\n\n')}`)
     }
+    sections.push(`【I（用户）的本轮问题】\n${question}`)
+    if (showGuide) sections.push('【回答要求】\n请直接回答本轮问题。材料不足时明确说明，不要虚构他人的观点。')
+    const preview = independentFirstRound
+      ? `${AGENT_SEAT_CODES[agentId]}｜独立首轮＋${includedEvents.length} 条相关提问＋本轮问题`
+      : fullSnapshot
+        ? `${AGENT_SEAT_CODES[agentId]}｜独立上下文＋${includedEvents.length} 条相关问答＋本轮问题`
+        : includedEvents.length
+          ? `${AGENT_SEAT_CODES[agentId]}｜新增 ${includedEvents.length} 条独立提问＋本轮问题`
+          : `${AGENT_SEAT_CODES[agentId]}｜续问，仅发送本轮问题`
 
     packets[agentId] = {
-      prompt,
+      prompt: sections.filter(Boolean).join('\n\n'),
+      setupKey,
       briefVersion,
       includesBrief: false,
       fullSnapshot,

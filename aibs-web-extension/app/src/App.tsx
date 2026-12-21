@@ -1317,6 +1317,7 @@ export default function App() {
           briefVersion: finalBrief?.version || 0,
           lastEventSeq: currentUserSeq,
           mode: stage,
+          setupKey: packets[id]?.setupKey,
           updatedAt: new Date().toISOString(),
         }
       }
@@ -1446,6 +1447,7 @@ export default function App() {
           briefVersion: latest.contextBrief?.version || 0,
           lastEventSeq: currentUserEvent.seq,
           mode: normalizeDiscussionStage(nextRound.stage),
+          setupKey: packet?.setupKey,
           updatedAt: new Date().toISOString(),
         }
       }

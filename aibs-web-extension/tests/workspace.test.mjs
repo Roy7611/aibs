@@ -212,8 +212,8 @@ try {
   const gPage = latestHostPage(context, 'www.google.com')
   assert.equal((await dPage.evaluate(() => window.__prompts)).length, 2)
   const dFollowup = (await dPage.evaluate(() => window.__prompts))[1]
-  assert.match(dFollowup, /DeepSeek 独立回答/)
-  assert.doesNotMatch(dFollowup, /Kimi 独立回答|Google AI 独立回答/)
+  assert.equal(dFollowup, '【I（用户）的本轮问题】\n@D 继续细化你的方案。', '连续独立追问只发送本轮问题')
+  assert.doesNotMatch(dFollowup, /DeepSeek 独立回答|Kimi 独立回答|Google AI 独立回答|【席位代号】|【研究目标】/)
   assert.equal((await kPage.evaluate(() => window.__prompts)).length, 1)
   assert.equal((await gPage.evaluate(() => window.__prompts)).length, 1)
 
