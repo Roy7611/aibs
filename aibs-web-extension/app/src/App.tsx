@@ -18,6 +18,7 @@ import {
   Gavel,
   HardDrive,
   ListTree,
+  ListFilter,
   LoaderCircle,
   LocateFixed,
   Maximize2,
@@ -483,6 +484,7 @@ export default function App() {
   const [expandedRounds, setExpandedRounds] = useState<Record<string, boolean>>({})
   const [collapsedCards, setCollapsedCards] = useState<Record<string, boolean>>({})
   const [readingCards, setReadingCards] = useState<Record<string, boolean>>({})
+  const [answerOnlyRounds, setAnswerOnlyRounds] = useState<Record<string, boolean>>({})
   const [summaryDrafts, setSummaryDrafts] = useState<Record<string, string>>({})
   const [discussionEvents, setDiscussionEvents] = useState<DiscussionEvent[]>([])
   const { resolvedTheme, setTheme } = useTheme()
@@ -1867,6 +1869,9 @@ export default function App() {
                 const collapsibleSeatIds = answerSeatIds.filter((id) => !!round.answers[id]?.text)
                 const collapsed = collapsibleSeatIds.length > 0 && collapsibleSeatIds.every((id) => !!collapsedCards[`${round.id}-${id}`])
                 const completedAnswerCount = Object.values(round.answers).filter((answer) => answer?.status === 'done' && answer.text.trim()).length
+                const unansweredSeatCount = answerSeatIds.filter((id) => !round.answers[id]).length
+                const answerOnly = !!answerOnlyRounds[round.id]
+                const visibleSeatIds = answerOnly ? answerSeatIds.filter((id) => !!round.answers[id]) : answerSeatIds
                 return (
                   <section className="discussion-round" id={round.id} data-stage={roundStage} key={round.id}>
                     <div className="round-heading">
@@ -1878,6 +1883,9 @@ export default function App() {
                       <div className="round-actions">
                         {completedAnswerCount >= 2 && <button type="button" className="round-reconcile-button" aria-label="求同存异" title="由首席 AI 整理本轮共识、分歧与可保留意见" disabled={working || moderating} onClick={() => void reconcileRound(round)}>
                           {moderating ? <LoaderCircle size={13} className="spin" /> : <Scale size={13} />}求同存异
+                        </button>}
+                        {roundStage !== 'vote' && unansweredSeatCount > 0 && answerEntries.length > 0 && <button type="button" className={`round-focus-button ${answerOnly ? 'active' : ''}`} aria-label={answerOnly ? '显示全部席位' : '只看已答'} aria-pressed={answerOnly} title={answerOnly ? '恢复显示本轮未提问席位，可继续补问' : `收起 ${unansweredSeatCount} 个本轮未提问席位，集中查看已回答席位`} onClick={() => setAnswerOnlyRounds((current) => ({ ...current, [round.id]: !current[round.id] }))}>
+                          <ListFilter size={13} />{answerOnly ? '显示全部席位' : '只看已答'}
                         </button>}
                         <button type="button" className="round-delete-button" aria-label={`删除第 ${roundIndex + 1} 轮`} title="删除本轮记录" onClick={() => void deleteRound(round)}>
                           <Trash2 size={13} />删除
@@ -1904,8 +1912,8 @@ export default function App() {
                         onExport={exportConclusion}
                         onBackToThink={() => changeStage('think')}
                         onOpenAgent={(agentId) => void openAgent(agentId)}
-                      /> : answerEntries.length > 0 && <div className={`answers-grid ${roundStage === 'debate' ? 'debate-stream' : ''} ${hasReadingCards ? 'has-reading' : ''}`} id={`${round.id}-answers`} style={{ '--answer-count': roundStage === 'debate' ? 1 : Math.max(1, answerSeatIds.length) } as React.CSSProperties}>
-                        {answerSeatIds.map((id) => {
+                      /> : answerEntries.length > 0 && <div className={`answers-grid ${roundStage === 'debate' ? 'debate-stream' : ''} ${hasReadingCards ? 'has-reading' : ''} ${answerOnly ? 'answer-only' : ''}`} id={`${round.id}-answers`} style={{ '--answer-count': roundStage === 'debate' ? 1 : Math.max(1, visibleSeatIds.length) } as React.CSSProperties}>
+                        {visibleSeatIds.map((id) => {
                           const answer = round.answers[id]
                           return answer ? <AnswerCard
                             key={id}

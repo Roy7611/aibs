@@ -183,6 +183,12 @@ try {
   assert.equal(await kPage.evaluate(() => window.__prompts.length), 2, '重试后的 K 不得收到未指定的下一轮问题')
 
   const followUpRound = page.locator('.discussion-round').nth(1)
+  await followUpRound.getByRole('button', { name: '只看已答', exact: true }).click()
+  assert.equal(await followUpRound.locator('.answer-seat-placeholder').count(), 0, '只看已答应收起本轮未提问席位')
+  assert.equal(await followUpRound.locator('.answer-card').count(), 1, '只看已答应保留已回答席位')
+  assert.equal(await followUpRound.locator('.answers-grid').evaluate((element) => element.style.getPropertyValue('--answer-count')), '1', '收起后已回答席位应占满可用栏宽')
+  await followUpRound.screenshot({ path: path.join(output, 'round-answer-only.png') })
+  await followUpRound.getByRole('button', { name: '显示全部席位', exact: true }).click()
   const kimiPlaceholder = followUpRound.locator('.answer-seat-placeholder[data-agent="kimi"]')
   await kimiPlaceholder.getByRole('button', { name: '补问 Kimi', exact: true }).waitFor()
   await kimiPlaceholder.screenshot({ path: path.join(output, 'follow-up-placeholder.png') })
@@ -274,6 +280,7 @@ try {
     failedCardCanRetryIndividually: true,
     retryDoesNotCreateRoundOrAskOthers: true,
     followUpDoesNotCreateRoundOrAskOthers: true,
+    answerOnlyHidesUnaskedSeatsAndExpandsAnswers: true,
     followUpPersistsAfterReload: true,
     retryButtonInsideErrorWithoutHeaderStatus: true,
     collapsedContentMatchesLightAndDarkSurfaces: true,
