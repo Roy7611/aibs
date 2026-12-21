@@ -61,6 +61,15 @@ try {
   await card.getByRole('button', { name: '收起 ChatGPT 回答', exact: true }).click()
   await card.locator('.answer-expand-preview').waitFor()
   await workspace.waitForTimeout(400)
+  const actionsInOneRow = await card.evaluate((element) => {
+    const footer = element.querySelector('.answer-actions')
+    const expand = element.querySelector('.answer-expand-preview')
+    if (!footer || !expand || expand.parentElement !== footer) return false
+    const footerRect = footer.getBoundingClientRect()
+    const expandRect = expand.getBoundingClientRect()
+    return expandRect.top >= footerRect.top && expandRect.bottom <= footerRect.bottom + 1
+  })
+  assert.equal(actionsInOneRow, true, '展开阅读全文没有与原网页、复制合并为同一行。')
   const previewHeight = await card.locator('.answer-content').evaluate((element) => element.getBoundingClientRect().height)
   assert.ok(previewHeight <= 145, `收起后的内容过高：${previewHeight}`)
   await workspace.screenshot({ path: 'test-results/answer-card-collapsed.png' })
@@ -84,7 +93,7 @@ try {
   await scroller.evaluate((element, top) => element.scrollTo({ top, behavior: 'instant' }), originalTop)
   assert.deepEqual(errors, [], '浏览器控制台存在错误。')
   assert.deepEqual(missing, [], '页面存在 404 请求。')
-  console.log(JSON.stringify({ result: 'PASS', stickyHeader: true, headerCollapseAndExpand: true, previewExpand: true, readingModeToggle: true, consoleErrors: errors.length, notFound: missing.length }, null, 2))
+  console.log(JSON.stringify({ result: 'PASS', stickyHeader: true, headerCollapseAndExpand: true, collapsedActionsOneRow: true, previewExpand: true, readingModeToggle: true, consoleErrors: errors.length, notFound: missing.length }, null, 2))
 } finally {
   await browser.close()
 }

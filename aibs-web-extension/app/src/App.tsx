@@ -409,7 +409,6 @@ function AnswerCard({ roundId, agentId, answer, annotations, highlightAnnotation
           ? <span className={`answer-waiting ${phase || ''}`}><span className="answer-waiting-pulse" />{waitingText}</span>
           : '尚未收到回答')}
       </div>}
-      {collapsed && <button type="button" className="answer-expand-preview" onClick={toggleCollapsed}><span>展开阅读全文</span><ChevronDown size={14} /></button>}
       {!!annotations.length && <section className={`answer-annotations ${annotationsExpanded ? '' : 'collapsed'}`} aria-label="我的引用批注">
         <button type="button" className="annotations-toggle" aria-label={annotationsExpanded ? '收起批注' : '展开批注'} aria-expanded={annotationsExpanded} onClick={() => setAnnotationsExpanded((current) => !current)}>
           {annotationsExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}<span>批注</span><small>{annotations.length} 条</small>
@@ -443,6 +442,7 @@ function AnswerCard({ roundId, agentId, answer, annotations, highlightAnnotation
         <button type="button" onClick={() => onOpen(agentId)}><ExternalLink size={14} />原网页</button>
         {answer.text && <button type="button" onClick={() => onCopy(answer.text)}><Copy size={14} />复制</button>}
         {(answer.status === 'running' || answer.status === 'idle') && <button type="button" className="skip-agent-button" onClick={() => onSkip(agentId)}><Square size={13} />移出本轮</button>}
+        {collapsed && <button type="button" className="answer-expand-preview" onClick={toggleCollapsed}><span>展开阅读全文</span><ChevronDown size={14} /></button>}
       </footer>
     </article>
   )
