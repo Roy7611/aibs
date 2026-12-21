@@ -137,11 +137,17 @@ try {
 
   const tableLayouts = await workspace.locator('.answer-content .markdown-table').evaluateAll((wrappers) => wrappers.map((wrapper) => {
     const table = wrapper.querySelector('table')
+    const rows = Array.from(wrapper.querySelectorAll('table tr'))
+    const headerCells = rows[0] ? Array.from(rows[0].cells) : []
+    const bodyCells = rows[1] ? Array.from(rows[1].cells) : []
     return {
       display: getComputedStyle(wrapper).display,
       wrapperWidth: wrapper.getBoundingClientRect().width,
       contentWidth: wrapper.parentElement?.getBoundingClientRect().width || 0,
       fontSize: table ? Number.parseFloat(getComputedStyle(table).fontSize) : 0,
+      tableCount: wrapper.querySelectorAll('table').length,
+      hasHeader: !!wrapper.querySelector('table > thead'),
+      columnsAligned: headerCells.length > 0 && headerCells.length === bodyCells.length && headerCells.every((cell, index) => Math.abs(cell.getBoundingClientRect().width - bodyCells[index].getBoundingClientRect().width) <= 1),
     }
   }))
   assert.ok(tableLayouts.length > 0, '没有找到可验证的回答表格。')
@@ -149,6 +155,9 @@ try {
     assert.equal(layout.display, 'block', '表格外层不应再使用收缩的 table 布局。')
     assert.ok(Math.abs(layout.wrapperWidth - layout.contentWidth) <= 2, `表格未占满正文宽度：${JSON.stringify(layout)}`)
     assert.ok(layout.fontSize >= 13.4, `表格字号仍然过小：${JSON.stringify(layout)}`)
+    assert.equal(layout.tableCount, 1, `表头和表体仍是分离表格：${JSON.stringify(layout)}`)
+    assert.equal(layout.hasHeader, true, '合并后的表格缺少 thead。')
+    assert.equal(layout.columnsAligned, true, `表头与内容列宽不一致：${JSON.stringify(layout)}`)
   })
   await workspace.locator('.answers-grid.debate-stream .answer-card[data-agent="kimi"] .markdown-table').first().scrollIntoViewIfNeeded()
   await workspace.screenshot({ path: 'test-results/table-rendering-fixed.png' })
@@ -156,7 +165,7 @@ try {
   await scroller.evaluate((element, top) => element.scrollTo({ top, behavior: 'instant' }), originalTop)
   assert.deepEqual(errors, [], '浏览器控制台存在错误。')
   assert.deepEqual(missing, [], '页面存在 404 请求。')
-  console.log(JSON.stringify({ result: 'PASS', stickyHeader: true, collapsedStickyHeader: true, headerCollapseAndExpand: true, collapsedActionsOneRow: true, previewExpand: true, readingModeToggle: true, stickyReadingSeatSwitch: true, singleReadingCard: true, roundCollapseAll: true, roundExpandAll: true, noRoundSummary: true, tableFullWidth: true, tableReadableFontSize: true, consoleErrors: errors.length, notFound: missing.length }, null, 2))
+  console.log(JSON.stringify({ result: 'PASS', stickyHeader: true, collapsedStickyHeader: true, headerCollapseAndExpand: true, collapsedActionsOneRow: true, previewExpand: true, readingModeToggle: true, stickyReadingSeatSwitch: true, singleReadingCard: true, roundCollapseAll: true, roundExpandAll: true, noRoundSummary: true, tableFullWidth: true, tableReadableFontSize: true, tableHeaderBodyMerged: true, tableColumnsAligned: true, consoleErrors: errors.length, notFound: missing.length }, null, 2))
 } finally {
   await browser.close()
 }

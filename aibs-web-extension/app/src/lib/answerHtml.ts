@@ -148,9 +148,29 @@ function applyAnswerAnnotations(root: DocumentFragment, annotations: QuoteAnnota
   }
 }
 
+function normalizeSplitTables(root: DocumentFragment) {
+  root.querySelectorAll('.markdown-table').forEach((wrapper) => {
+    const headerWrapper = wrapper.querySelector(':scope > .table-header')
+    const bodyWrapper = wrapper.querySelector(':scope > .table-container')
+    const headerTable = headerWrapper?.querySelector(':scope > table')
+    const bodyTable = bodyWrapper?.querySelector(':scope > table')
+    const head = headerTable?.querySelector(':scope > thead')
+    if (!headerWrapper || !headerTable || !bodyTable || !head) return
+
+    // Kimi renders the header and body as separate tables. Merge them before
+    // sanitizing so one table layout controls every column width.
+    bodyTable.querySelector(':scope > colgroup')?.remove()
+    bodyTable.prepend(head)
+    const columns = headerTable.querySelector(':scope > colgroup')
+    if (columns) bodyTable.prepend(columns)
+    headerWrapper.remove()
+  })
+}
+
 export function sanitizeAnswerHtml(html: string, fallbackText = '', annotations: QuoteAnnotation[] = []) {
   const source = document.createElement('template')
   source.innerHTML = html
+  normalizeSplitTables(source.content)
   source.content.querySelectorAll('[data-qianwen-card], [data-card-type="doc_common_card"], [data-message-attribution]').forEach((node) => node.remove())
   source.content.querySelectorAll('span[data-d-component="text"][data-d-inline]').forEach((node) => {
     // ChatGPT marks emphasis with private utility classes. Convert its semantic
