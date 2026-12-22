@@ -13,6 +13,7 @@
   --mint-400: oklch(0.83 0.13 170);
   --mint-500: oklch(0.49 0.11 175);
   --red-400: oklch(0.58 0.19 22);
+  --amber-500: oklch(0.55 0.14 75);
 
   --background: 220 22% 98%;
   --foreground: 225 20% 18%;
@@ -46,6 +47,7 @@
   --color-accent: oklch(0.52 0.115 175);
   --color-on-accent: oklch(0.995 0.003 175);
   --color-danger: var(--red-400);
+  --color-question: var(--amber-500);
   --color-code: oklch(0.43 0.11 175);
   --color-scrollbar: oklch(0.75 0.018 240);
   color-scheme: light;
@@ -57,6 +59,7 @@
 :root[data-theme="dark"] {
   --mint-500: oklch(0.75 0.13 170);
   --red-400: oklch(0.7 0.16 20);
+  --amber-500: oklch(0.82 0.15 85);
   --background: 225 20% 10%;
   --foreground: 120 10% 94%;
   --card: 225 18% 13%;
@@ -88,6 +91,7 @@
   --color-accent: var(--mint-400);
   --color-on-accent: var(--ink-950);
   --color-danger: var(--red-400);
+  --color-question: var(--amber-500);
   --color-code: var(--mint-400);
   --color-scrollbar: oklch(0.38 0.025 255);
   color-scheme: dark;

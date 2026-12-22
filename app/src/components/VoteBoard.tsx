@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Check, Download, ExternalLink, Gavel, LoaderCircle, RotateCcw, Save } from 'lucide-react'
 import { parseVoteAnswer, VERDICT_DECISION_LABELS } from '@/lib/discussion'
-import { sanitizeAnswerHtml } from '@/lib/answerHtml'
+import { sanitizeAnswerHtml, type SeatTagDisplay } from '@/lib/answerHtml'
 import type { AgentDefinition, AgentId, Answer, Round, UserVerdict, VerdictDecision, VoteChoice } from '@/types'
 
 const VOTE_LABELS: Record<VoteChoice, string> = {
@@ -18,6 +18,7 @@ function voteConclusionMarkdown(
   round: Round,
   seatIds: AgentId[],
   agents: Record<AgentId, AgentDefinition>,
+  seatLabels: Partial<Record<AgentId, string>>,
   verdict: UserVerdict,
 ): string {
   const rows = seatIds.map((id) => ({ id, answer: round.answers[id], vote: parseVoteAnswer(round.answers[id]) }))
@@ -26,7 +27,7 @@ function voteConclusionMarkdown(
   const table = rows.map(({ id, answer, vote }) => {
     const choice = vote ? VOTE_LABELS[vote.choice] : answer?.status === 'error' ? '投票失败' : answer?.status === 'running' ? '投票中' : '未识别'
     const reason = vote?.reason || answer?.text || answer?.error || '尚未回答'
-    return `| ${agents[id].shortName}（${agents[id].model}） | ${choice} | ${markdownCell(reason)} |`
+    return `| ${seatLabels[id] || '席位 ?'}（${agents[id].model}） | ${choice} | ${markdownCell(reason)} |`
   }).join('\n')
   const maxVotes = Math.max(counts.yes, counts.no, counts.abstain)
   const leaders = (Object.keys(counts) as VoteChoice[]).filter((choice) => counts[choice] === maxVotes && maxVotes > 0)
@@ -34,7 +35,7 @@ function voteConclusionMarkdown(
     ? rows.filter(({ vote }) => vote && vote.choice !== leaders[0])
     : []
   const minorityText = minority.length
-    ? minority.map(({ id, vote }) => `- **${agents[id].shortName}（${VOTE_LABELS[vote!.choice]}）**：${vote!.reason}`).join('\n')
+    ? minority.map(({ id, vote }) => `- **${seatLabels[id] || '席位 ?'}（${VOTE_LABELS[vote!.choice]}）**：${vote!.reason}`).join('\n')
     : leaders.length === 1 ? '无。' : '未形成唯一多数，少数意见不作自动归类。'
 
   return `# 表决项\n\n${round.prompt}\n\n## 各席位投票\n\n| 席位 | 表决 | 理由 |\n| --- | --- | --- |\n${table || '| — | 尚未投票 | — |'}\n\n## 票数统计\n\n- 赞成：${counts.yes}\n- 反对：${counts.no}\n- 弃权：${counts.abstain}\n\n## 我的裁决\n\n- 决定：${VERDICT_DECISION_LABELS[verdict.decision]}\n- 说明：${verdict.note.trim() || '无补充说明'}\n- 时间：${new Date(verdict.decidedAt).toLocaleString('zh-CN')}\n\n## 少数意见\n\n${minorityText}\n`
@@ -53,6 +54,8 @@ export function VoteBoard({
   roundIndex,
   seatIds,
   agents,
+  seatLabels,
+  seatDisplay,
   icons,
   working,
   draft,
@@ -60,13 +63,15 @@ export function VoteBoard({
   onSaveVerdict,
   onSaveConclusion,
   onExport,
-  onBackToThink,
+  onReturnToDiscussion,
   onOpenAgent,
 }: {
   round: Round
   roundIndex: number
   seatIds: AgentId[]
   agents: Record<AgentId, AgentDefinition>
+  seatLabels: Partial<Record<AgentId, string>>
+  seatDisplay?: SeatTagDisplay
   icons: Record<AgentId, string>
   working: boolean
   draft: string
@@ -74,7 +79,7 @@ export function VoteBoard({
   onSaveVerdict: (round: Round, verdict: UserVerdict, markdown: string) => Promise<void>
   onSaveConclusion: (round: Round, markdown: string) => boolean
   onExport: (round: Round, markdown: string) => void
-  onBackToThink: () => void
+  onReturnToDiscussion: () => void
   onOpenAgent: (agentId: AgentId) => void
 }) {
   const [decision, setDecision] = useState<VerdictDecision>(round.userVerdict?.decision || 'adopt')
@@ -95,14 +100,14 @@ export function VoteBoard({
     note,
     decidedAt: round.userVerdict?.decidedAt || new Date().toISOString(),
   }
-  const automaticMarkdown = voteConclusionMarkdown(round, seatIds, agents, previewVerdict)
+  const automaticMarkdown = voteConclusionMarkdown(round, seatIds, agents, seatLabels, previewVerdict)
   const editorValue = draft || automaticMarkdown
 
   async function saveVerdict() {
     setSaving(true)
     try {
       const verdict: UserVerdict = { decision, note: note.trim(), decidedAt: new Date().toISOString() }
-      const markdown = draft || voteConclusionMarkdown(round, seatIds, agents, verdict)
+      const markdown = draft || voteConclusionMarkdown(round, seatIds, agents, seatLabels, verdict)
       await onSaveVerdict(round, verdict, markdown)
     } finally {
       setSaving(false)
@@ -125,12 +130,12 @@ export function VoteBoard({
           <tbody>
             {rows.map(({ id, answer, vote }) => (
               <tr key={id} id={`${round.id}-${id}`} data-agent={id}>
-                <th scope="row"><span className="vote-seat"><span className="answer-avatar"><img src={icons[id]} alt="" /></span><span><strong>{agents[id].shortName} · {agents[id].model}</strong><small>独立投票</small></span></span></th>
+                <th scope="row"><span className="vote-seat"><span className="answer-avatar"><img src={icons[id]} alt="" /></span><span><strong>{seatLabels[id] || '席位 ?'} · {agents[id].model}</strong><small>独立投票</small></span></span></th>
                 <td><VoteStatus answer={answer} vote={vote} /></td>
                 <td>
                   {answer?.status === 'done' ? <details className="vote-reason" open={!!vote}>
                     <summary>{vote ? '查看理由' : '未识别标准选票，查看原文'}</summary>
-                    <div className="vote-reason-text" dangerouslySetInnerHTML={{ __html: sanitizeAnswerHtml('', vote?.reason || answer.text) }} />
+                    <div className="vote-reason-text" dangerouslySetInnerHTML={{ __html: sanitizeAnswerHtml('', vote?.reason || answer.text, [], { ...seatDisplay, showSides: false }) }} />
                   </details> : <span className="vote-waiting">{answer?.error || (answer?.status === 'running' ? '正在等待该席位独立投票…' : '本轮未提问')}</span>}
                 </td>
                 <td><button type="button" className="vote-open-button" aria-label={`打开 ${agents[id].model} 原网页`} onClick={() => onOpenAgent(id)}><ExternalLink size={14} /></button></td>
@@ -154,7 +159,7 @@ export function VoteBoard({
         </div>
         <div className="verdict-actions">
           <button type="button" className="secondary-button" disabled={working || saving || hasRunning || !hasAnswers} onClick={() => void saveVerdict()}>{saving ? <LoaderCircle size={15} className="spin" /> : <Check size={15} />}保存裁决与成果</button>
-          <button type="button" className="secondary-button" disabled={working || saving} onClick={onBackToThink}><RotateCcw size={15} />返回各抒己见</button>
+          <button type="button" className="secondary-button" disabled={working || saving} onClick={onReturnToDiscussion}><RotateCcw size={15} />返回讨论</button>
           <span className="saved-indicator">{round.userVerdict ? `已裁决 · ${new Date(round.userVerdict.decidedAt).toLocaleString('zh-CN')}` : '等待你的裁决'}</span>
         </div>
       </div>

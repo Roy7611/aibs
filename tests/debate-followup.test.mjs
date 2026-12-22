@@ -24,7 +24,7 @@ async function readWorkspace(page) {
   return page.evaluate(async () => {
     const topicId = localStorage.getItem('aibs-active-topic')
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open('aibs-workspace', 4)
+      const request = indexedDB.open('aibs-workspace')
       request.onsuccess = () => resolve(request.result)
       request.onerror = () => reject(request.error)
     })
@@ -65,7 +65,7 @@ try {
       }],
     }
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open('aibs-workspace', 4)
+      const request = indexedDB.open('aibs-workspace')
       request.onsuccess = () => resolve(request.result)
       request.onerror = () => reject(request.error)
     })

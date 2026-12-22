@@ -1,14 +1,16 @@
 import DOMPurify from 'dompurify'
-import { AGENT_MODEL_NAMES, AGENT_SEAT_CODES } from '@/lib/discussion'
-import type { AgentId, QuoteAnnotation } from '@/types'
+import type { DebateSide, QuoteAnnotation } from '@/types'
 
-const AGENT_BY_SEAT_CODE = Object.fromEntries(
-  Object.entries(AGENT_SEAT_CODES).map(([agentId, code]) => [code, agentId]),
-) as Record<string, AgentId>
+export interface SeatTagDisplay {
+  names?: Record<string, string>
+  sides?: Record<string, DebateSide>
+  showSides?: boolean
+}
 
 const ANNOTATION_ICONS = {
   agree: '<path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/>',
   disagree: '<path d="M17 14V2"/><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z"/>',
+  challenge: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
   comment: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
 }
 
@@ -66,28 +68,43 @@ function normalizeChatgptVisualComponents(root: DocumentFragment) {
   })
 }
 
-function applySeatTags(root: DocumentFragment) {
+function decorateSeatTag(tag: HTMLElement, code: string, nickname: string, display: SeatTagDisplay) {
+  const name = nickname.trim() || (code === 'I' ? '' : display.names?.[code]?.trim()) || ''
+  const side = display.showSides ? display.sides?.[code] : undefined
+  tag.classList.add('seat-tag')
+  tag.classList.toggle('red', side === 'red')
+  tag.classList.toggle('blue', side === 'blue')
+  tag.dataset.seatCode = code
+  tag.title = code === 'I'
+    ? '我（用户）'
+    : `席位 ${code}${name ? ` · ${name}` : ''}${side ? ` · ${side === 'red' ? '红方' : '蓝方'}` : ''}`
+  tag.textContent = code === 'I' ? 'I' : `${code}·${name || code}`
+}
+
+function applySeatTags(root: DocumentFragment, display: SeatTagDisplay) {
   const doc = root.ownerDocument
+  root.querySelectorAll<HTMLElement>('code').forEach((tag) => {
+    if (tag.closest('pre')) return
+    const match = (tag.textContent || '').trim().match(/^(GPT|DB|CL|GE|[A-Z])·([^`\r\n]+)$/)
+    if (match) decorateSeatTag(tag, match[1], match[2], display)
+  })
   const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT)
   const textNodes: Text[] = []
   while (walker.nextNode()) {
     const node = walker.currentNode as Text
-    if (!node.data.includes('【') || node.parentElement?.closest('pre, code, .seat-tag')) continue
-    if (/【(?:GPT|DB|CL|GE|D|K|Q|Y|G|I)】/.test(node.data)) textNodes.push(node)
+    if ((!node.data.includes('【') && !node.data.includes('`')) || node.parentElement?.closest('pre, code, .seat-tag')) continue
+    if (/【(?:GPT|DB|CL|GE|[A-Z])】|`(?:GPT|DB|CL|GE|[A-Z])·[^`\r\n]+`/.test(node.data)) textNodes.push(node)
   }
 
   for (const node of textNodes) {
     const fragment = doc.createDocumentFragment()
     let lastIndex = 0
-    for (const match of node.data.matchAll(/【(GPT|DB|CL|GE|D|K|Q|Y|G|I)】/g)) {
+    for (const match of node.data.matchAll(/【(GPT|DB|CL|GE|[A-Z])】|`(GPT|DB|CL|GE|[A-Z])·([^`\r\n]+)`/g)) {
       const index = match.index || 0
-      const code = match[1]
+      const code = match[1] || match[2]
       fragment.append(doc.createTextNode(node.data.slice(lastIndex, index)))
       const tag = doc.createElement('span')
-      tag.className = 'seat-tag'
-      tag.dataset.seatCode = code
-      tag.title = code === 'I' ? '我（用户）' : AGENT_MODEL_NAMES[AGENT_BY_SEAT_CODE[code]]
-      tag.textContent = code
+      decorateSeatTag(tag, code, match[3] || '', display)
       fragment.append(tag)
       lastIndex = index + match[0].length
     }
@@ -138,19 +155,39 @@ function applyAnswerAnnotations(root: DocumentFragment, annotations: QuoteAnnota
     bubble.type = 'button'
     bubble.className = `answer-quote-bubble ${annotation.stance} ${annotation.note ? 'has-note' : ''}`
     bubble.dataset.annotationEdit = annotation.id
-    bubble.dataset.icon = annotation.stance === 'agree' ? 'thumbs-up' : annotation.stance === 'disagree' ? 'thumbs-down' : 'comment'
+    bubble.dataset.icon = annotation.stance === 'agree' ? 'thumbs-up' : annotation.stance === 'disagree' ? 'thumbs-down' : annotation.stance === 'challenge' ? 'help-circle' : 'comment'
     bubble.setAttribute('aria-label', '编辑这条引用的批注')
     bubble.title = annotation.note ? `编辑批注：${annotation.note}` : '点击添加或编辑批注'
-    const icon = annotation.stance === 'agree' ? 'agree' : annotation.stance === 'disagree' ? 'disagree' : 'comment'
+    const icon = annotation.stance === 'agree' ? 'agree' : annotation.stance === 'disagree' ? 'disagree' : annotation.stance === 'challenge' ? 'challenge' : 'comment'
     bubble.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ANNOTATION_ICONS[icon]}</svg>`
     lastHighlight.after(bubble)
     applied.add(annotation.id)
   }
 }
 
-export function sanitizeAnswerHtml(html: string, fallbackText = '', annotations: QuoteAnnotation[] = []) {
+function normalizeSplitTables(root: DocumentFragment) {
+  root.querySelectorAll('.markdown-table').forEach((wrapper) => {
+    const headerWrapper = wrapper.querySelector(':scope > .table-header')
+    const bodyWrapper = wrapper.querySelector(':scope > .table-container')
+    const headerTable = headerWrapper?.querySelector(':scope > table')
+    const bodyTable = bodyWrapper?.querySelector(':scope > table')
+    const head = headerTable?.querySelector(':scope > thead')
+    if (!headerWrapper || !headerTable || !bodyTable || !head) return
+
+    // Kimi renders the header and body as separate tables. Merge them before
+    // sanitizing so one table layout controls every column width.
+    bodyTable.querySelector(':scope > colgroup')?.remove()
+    bodyTable.prepend(head)
+    const columns = headerTable.querySelector(':scope > colgroup')
+    if (columns) bodyTable.prepend(columns)
+    headerWrapper.remove()
+  })
+}
+
+export function sanitizeAnswerHtml(html: string, fallbackText = '', annotations: QuoteAnnotation[] = [], seatDisplay: SeatTagDisplay = {}) {
   const source = document.createElement('template')
   source.innerHTML = html
+  normalizeSplitTables(source.content)
   source.content.querySelectorAll('[data-qianwen-card], [data-card-type="doc_common_card"], [data-message-attribution]').forEach((node) => node.remove())
   source.content.querySelectorAll('span[data-d-component="text"][data-d-inline]').forEach((node) => {
     // ChatGPT marks emphasis with private utility classes. Convert its semantic
@@ -179,6 +216,6 @@ export function sanitizeAnswerHtml(html: string, fallbackText = '', annotations:
   })
   if (!(output.content.textContent || '').trim()) output.innerHTML = answerTextToHtml(fallbackText)
   applyAnswerAnnotations(output.content, annotations)
-  applySeatTags(output.content)
+  applySeatTags(output.content, seatDisplay)
   return output.innerHTML
 }

@@ -84,7 +84,7 @@ try {
   await page.bringToFront()
   await page.locator('.seat-button').filter({ hasText: 'ChatGPT' }).click()
 
-  await page.getByLabel('向所选 AI 席位提问').fill('@D 先给出第一轮意见。')
+  await page.getByLabel('向所选 AI 席位提问').fill('@A 先给出第一轮意见。')
   await page.getByRole('button', { name: '发送', exact: true }).click()
   const round = page.locator('.discussion-round').first()
   await round.locator('.answer-card[data-agent="deepseek"] .answer-status.done').waitFor({ timeout: 15000 })
@@ -117,7 +117,7 @@ try {
   assert.equal(await gptPage.evaluate(() => window.__prompts.length), 1, '等待完成时不得重复发送 GPT')
   const followUpPrompt = await gptPage.evaluate(() => window.__prompts[0])
   assert.match(followUpPrompt, /先给出第一轮意见/)
-  assert.doesNotMatch(followUpPrompt, /@D/, '补问时应去掉原来的路由对象')
+  assert.doesNotMatch(followUpPrompt, /@A/, '补问时应去掉原来的路由对象')
   await page.screenshot({ path: path.join(output, 'chatgpt-followup-done.png'), fullPage: true })
 
   await page.reload({ waitUntil: 'domcontentloaded' })
