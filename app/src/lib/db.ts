@@ -1,12 +1,13 @@
 import { openDB } from 'idb'
-import type { DiscussionEvent, DiscussionEventDraft, Project, Round, Topic } from '@/types'
+import type { DiscussionEvent, DiscussionEventDraft, Project, ProjectTemplate, Topic } from '@/types'
 import { createRoundEventDrafts } from '@/lib/discussion'
 import { sortProjects } from '@/lib/projects'
 
-const database = openDB('aibs-workspace', 4, {
+const database = openDB('aibs-workspace', 5, {
   async upgrade(db, _oldVersion, _newVersion, transaction) {
     if (!db.objectStoreNames.contains('topics')) db.createObjectStore('topics', { keyPath: 'id' })
     if (!db.objectStoreNames.contains('projects')) db.createObjectStore('projects', { keyPath: 'id' })
+    if (!db.objectStoreNames.contains('templates')) db.createObjectStore('templates', { keyPath: 'id' })
     if (!db.objectStoreNames.contains('events')) {
       const events = db.createObjectStore('events', { keyPath: 'id' })
       events.createIndex('by-topic', 'topicId')
@@ -89,6 +90,19 @@ export async function clearProjects(): Promise<void> {
   await (await database).clear('projects')
 }
 
+export async function listCustomTemplates(): Promise<ProjectTemplate[]> {
+  const templates = await (await database).getAll('templates') as ProjectTemplate[]
+  return templates.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+}
+
+export async function putCustomTemplate(template: ProjectTemplate): Promise<void> {
+  await (await database).put('templates', { ...template, builtIn: false })
+}
+
+export async function removeCustomTemplate(id: string): Promise<void> {
+  await (await database).delete('templates', id)
+}
+
 export async function listDiscussionEvents(topicId: string): Promise<DiscussionEvent[]> {
   const events = await (await database).getAllFromIndex('events', 'by-topic', topicId) as DiscussionEvent[]
   return events.sort((a, b) => a.seq - b.seq)
@@ -124,7 +138,7 @@ export async function appendDiscussionEvents(topicId: string, drafts: Discussion
   return listDiscussionEvents(topicId)
 }
 
-export async function syncRoundEvents(topicId: string, rounds: Round[], contextVersion = 0): Promise<DiscussionEvent[]> {
-  const drafts = rounds.flatMap((round) => createRoundEventDrafts(topicId, round, contextVersion))
-  return appendDiscussionEvents(topicId, drafts)
+export async function syncRoundEvents(topic: Topic, contextVersion = 0): Promise<DiscussionEvent[]> {
+  const drafts = topic.rounds.flatMap((round) => createRoundEventDrafts(topic, round, contextVersion))
+  return appendDiscussionEvents(topic.id, drafts)
 }

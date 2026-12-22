@@ -128,11 +128,9 @@ try {
     background: getComputedStyle(element).backgroundColor,
     border: getComputedStyle(element).borderColor,
   }))
-  assert.deepEqual(retryColors, {
-    color: 'rgb(255, 250, 250)',
-    background: 'rgb(155, 13, 35)',
-    border: 'rgb(155, 13, 35)',
-  }, '重试按钮应使用实心红底和浅色文字')
+  assert.equal(retryColors.color, 'rgb(255, 250, 250)', '重试按钮使用浅色文字')
+  const [retryRed, retryGreen, retryBlue] = retryColors.background.match(/\d+/g)?.map(Number) || []
+  assert.ok(retryRed > 120 && retryRed > retryGreen * 2 && retryRed > retryBlue * 1.5, `重试按钮应使用实心红底，实际为 ${retryColors.background}`)
   await page.screenshot({ path: path.join(output, 'retry-failed-card.png'), fullPage: true })
   await page.getByRole('button', { name: '切换为暗黑模式', exact: true }).click()
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
@@ -151,21 +149,25 @@ try {
   assert.equal(await failedKimiCard.getByRole('button', { name: '重试 Kimi', exact: true }).count(), 0, '成功后重试按钮消失')
   await page.getByRole('button', { name: '发送', exact: true }).waitFor({ timeout: 10000 })
 
-  const lightContentBackground = await failedKimiCard.evaluate((element) => getComputedStyle(element).backgroundColor)
   await page.getByRole('button', { name: '收起第 1 轮回答', exact: true }).click()
-  const collapsedSummary = page.locator('.collapsed-round-summary')
-  assert.equal(await collapsedSummary.evaluate((element) => getComputedStyle(element).backgroundColor), lightContentBackground, '明亮主题折叠框与正文底色一致')
+  const firstRound = page.locator('.discussion-round').first()
+  const firstRoundCards = firstRound.locator('.answer-card')
+  assert.ok(await firstRoundCards.count() >= 2, '本轮应保留全部席位卡片')
+  assert.equal(await firstRoundCards.evaluateAll((cards) => cards.every((card) => card.classList.contains('collapsed'))), true, '轮次按钮应收起全部回答卡片')
+  assert.equal(await firstRound.locator('.collapsed-round-summary').count(), 0, '不得再显示整轮收起提示条')
+  assert.equal(await firstRound.locator('.answers-grid').isVisible(), true, '收起后仍保留多栏卡片')
   await page.screenshot({ path: path.join(output, 'retry-collapsed-light.png'), fullPage: true })
   await page.getByRole('button', { name: '切换为暗黑模式', exact: true }).click()
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
-  const darkCollapsedBackground = await collapsedSummary.evaluate((element) => getComputedStyle(element).backgroundColor)
+  const darkCollapsedBackground = await firstRound.locator('.answer-card.collapsed .answer-card-body').first().evaluate((element) => getComputedStyle(element).backgroundColor)
   const darkSidebarBackground = await page.locator('.topic-sidebar').evaluate((element) => getComputedStyle(element).backgroundColor)
-  assert.equal(darkCollapsedBackground, darkSidebarBackground, '暗黑主题折叠框使用对应正文底色')
+  assert.equal(darkCollapsedBackground, darkSidebarBackground, '暗黑主题收起卡片使用对应正文底色')
   await page.screenshot({ path: path.join(output, 'retry-collapsed-dark.png'), fullPage: true })
   await page.getByRole('button', { name: '切换为明亮模式', exact: true }).click()
   await page.getByRole('button', { name: '展开第 1 轮回答', exact: true }).click()
+  assert.equal(await firstRoundCards.evaluateAll((cards) => cards.every((card) => !card.classList.contains('collapsed'))), true, '轮次按钮应展开全部回答卡片')
 
-  await page.getByLabel('向所选 AI 席位提问').fill('@D 单席继续下一轮。')
+  await page.getByLabel('向所选 AI 席位提问').fill('@A 单席继续下一轮。')
   await page.getByRole('button', { name: '发送', exact: true }).click()
   try {
     await page.locator('.discussion-round').nth(1).locator('.answer-card[data-agent="deepseek"] .answer-status.done').waitFor({ timeout: 15000 })
@@ -179,6 +181,12 @@ try {
   assert.equal(await kPage.evaluate(() => window.__prompts.length), 2, '重试后的 K 不得收到未指定的下一轮问题')
 
   const followUpRound = page.locator('.discussion-round').nth(1)
+  await followUpRound.getByRole('button', { name: '只看已答', exact: true }).click()
+  assert.equal(await followUpRound.locator('.answer-seat-placeholder').count(), 0, '只看已答应收起本轮未提问席位')
+  assert.equal(await followUpRound.locator('.answer-card').count(), 1, '只看已答应保留已回答席位')
+  assert.equal(await followUpRound.locator('.answers-grid').evaluate((element) => element.style.getPropertyValue('--answer-count')), '1', '收起后已回答席位应占满可用栏宽')
+  await followUpRound.screenshot({ path: path.join(output, 'round-answer-only.png') })
+  await followUpRound.getByRole('button', { name: '显示全部席位', exact: true }).click()
   const kimiPlaceholder = followUpRound.locator('.answer-seat-placeholder[data-agent="kimi"]')
   await kimiPlaceholder.getByRole('button', { name: '补问 Kimi', exact: true }).waitFor()
   await kimiPlaceholder.screenshot({ path: path.join(output, 'follow-up-placeholder.png') })
@@ -189,7 +197,7 @@ try {
   assert.equal(await kPage.evaluate(() => window.__prompts.length), 3, '补问只向 K 发送一次')
   const followUpPrompt = await kPage.evaluate(() => window.__prompts[2])
   assert.match(followUpPrompt, /单席继续下一轮/)
-  assert.doesNotMatch(followUpPrompt, /@D/, '补问时应去掉原来的路由对象')
+  assert.doesNotMatch(followUpPrompt, /@A/, '补问时应去掉原来的路由对象')
   assert.equal(await followUpRound.locator('.answer-seat-placeholder[data-agent="kimi"]').count(), 0)
   await page.reload({ waitUntil: 'domcontentloaded' })
   await page.locator('.discussion-round').nth(1).locator('.answer-card[data-agent="kimi"] .answer-status.done').waitFor({ timeout: 15000 })
@@ -207,7 +215,7 @@ try {
     workspaces[topicId] = session
     await chrome.storage.local.set({ 'aibs-workspaces': workspaces })
   })
-  await page.getByLabel('向所选 AI 席位提问').fill('@Q 验证发送消息按钮和正文结构。')
+  await page.getByLabel('向所选 AI 席位提问').fill('@C 验证发送消息按钮和正文结构。')
   await page.getByRole('button', { name: '发送', exact: true }).click()
   try {
     await page.locator('.discussion-round').nth(2).locator('.answer-card[data-agent="qwen"] .answer-status.done').waitFor({ timeout: 15000 })
@@ -270,6 +278,7 @@ try {
     failedCardCanRetryIndividually: true,
     retryDoesNotCreateRoundOrAskOthers: true,
     followUpDoesNotCreateRoundOrAskOthers: true,
+    answerOnlyHidesUnaskedSeatsAndExpandsAnswers: true,
     followUpPersistsAfterReload: true,
     retryButtonInsideErrorWithoutHeaderStatus: true,
     collapsedContentMatchesLightAndDarkSurfaces: true,

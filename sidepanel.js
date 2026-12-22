@@ -1,6 +1,6 @@
 const AGENTS = {
-  deepseek: { name: 'D', model: 'DeepSeek' },
-  kimi: { name: 'K', model: 'Kimi' },
+  deepseek: { name: 'A', model: 'DeepSeek' },
+  kimi: { name: 'B', model: 'Kimi' },
 }
 const promptInput = document.querySelector('#prompt')
 const askButton = document.querySelector('#ask')

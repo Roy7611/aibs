@@ -15,31 +15,33 @@ const WORKSPACES_KEY = 'aibs-workspaces'
 const liveRoundIds = new Set()
 const recoveringRoundIds = new Set()
 const roundControls = new Map()
+const tabActivationQueues = new Map()
 const sessionMutationQueues = new Map()
 const emptyAnswer = () => ({ status: 'idle', text: '', html: '', error: '', url: '', phase: 'connecting' })
 const newSession = () => ({ id: `session-${Date.now()}`, tabIds: {}, rounds: [], activeRound: null })
 
-function resolveMentionedAgents(text, available) {
+function resolveMentionedAgents(text, available, seatCodes = {}) {
   const source = String(text || '').trimStart()
-  // Only leading or trailing standalone mentions route a message. A mention
-  // inside a sentence refers to a viewpoint and must not exclude other seats.
+  // 工作台按当前话题的固定席位完成路由；后台使用同一份席位快照复核，
+  // 不再从 D/K/G 等旧模型代号猜测用户想叫谁。
   if (/@All(?=\s|$|[，。！？；：,.!?;:])/i.test(source)) return available
   const aliases = {
-    d: 'deepseek', deepseek: 'deepseek',
-    k: 'kimi', kimi: 'kimi',
-    db: 'doubao', '豆包': 'doubao', doubao: 'doubao',
-    q: 'qwen', '千问': 'qwen', '通义千问': 'qwen', qwen: 'qwen',
-    y: 'yuanbao', '元宝': 'yuanbao', '腾讯元宝': 'yuanbao', yuanbao: 'yuanbao',
-    gpt: 'chatgpt', chatgpt: 'chatgpt', cl: 'claude', claude: 'claude',
-    g: 'google', 'google ai': 'google', google: 'google',
-    ge: 'gemini', gemini: 'gemini',
+    deepseek: 'deepseek', kimi: 'kimi', doubao: 'doubao', '豆包': 'doubao',
+    qwen: 'qwen', '千问': 'qwen', '通义千问': 'qwen',
+    yuanbao: 'yuanbao', '元宝': 'yuanbao', '腾讯元宝': 'yuanbao',
+    chatgpt: 'chatgpt', claude: 'claude', google: 'google', 'google ai': 'google', gemini: 'gemini',
   }
+  available.forEach((id, index) => {
+    const code = String(seatCodes[id] || 'ABCDEFGHJKLMNOPQRSTUVWXYZ'[index] || `S${index + 1}`).toLowerCase()
+    aliases[code] = id
+  })
+  const tokens = Object.keys(aliases).sort((a, b) => b.length - a.length).map((token) => token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')
   const mentioned = new Set()
-  const mentionSource = '@(Google AI|DeepSeek|ChatGPT|Claude|Doubao|Qwen|Yuanbao|Kimi|Gemini|通义千问|腾讯元宝|豆包|千问|元宝|Google|GPT|CL|DB|GE|D|K|Q|Y|G)(?=\\s|$|[，。！？；：,.!?;:])'
+  const mentionSource = `@(${tokens})(?=\\s|$|[，。！？；：,.!?;:])`
   const leadingPattern = new RegExp(`^${mentionSource}`, 'i')
   const addMention = (match) => {
     const agentId = aliases[match[1].toLowerCase()]
-    if (agentId) mentioned.add(agentId)
+    if (agentId && available.includes(agentId)) mentioned.add(agentId)
   }
 
   let rest = source
@@ -219,6 +221,60 @@ async function prepareTab(tabId) {
   return tabId
 }
 
+async function withTemporaryTabActivation(tabId, task) {
+  const target = await chrome.tabs.get(tabId)
+  const windowId = target.windowId
+  const previous = tabActivationQueues.get(windowId) || Promise.resolve()
+  const activation = previous.catch(() => {}).then(async () => {
+    const current = await chrome.tabs.get(tabId)
+    if (current.active) return task()
+    const originalTabId = (await chrome.tabs.query({ windowId, active: true }))[0]?.id
+    await chrome.tabs.update(tabId, { active: true })
+    try {
+      return await task()
+    } finally {
+      if (originalTabId && originalTabId !== tabId) {
+        try {
+          const original = await chrome.tabs.get(originalTabId)
+          if (original.windowId === windowId) await chrome.tabs.update(originalTabId, { active: true })
+        } catch {
+          // Losing the original tab must not hide the preparation result.
+        }
+      }
+    }
+  })
+  tabActivationQueues.set(windowId, activation)
+  void activation.finally(() => {
+    if (tabActivationQueues.get(windowId) === activation) tabActivationQueues.delete(windowId)
+  }).catch(() => {})
+  return activation
+}
+
+async function prepareTabWithActivationFallback(tabId) {
+  const tab = await chrome.tabs.get(tabId)
+  if (tab.active) return prepareTab(tabId)
+
+  const preparation = prepareTab(tabId)
+  let timer
+  try {
+    const delayedActivation = new Promise((resolve) => {
+      timer = setTimeout(() => resolve('activate'), 3000)
+    })
+    const result = await Promise.race([
+      preparation.then(
+        (value) => ({ status: 'done', value }),
+        (error) => ({ status: 'error', error }),
+      ),
+      delayedActivation,
+    ])
+    if (result === 'activate') return withTemporaryTabActivation(tabId, () => preparation)
+    if (result.status === 'error') throw result.error
+    return result.value
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 function matchesSiteUrl(site, url) {
   try {
     const parsed = new URL(url)
@@ -234,7 +290,7 @@ async function ensureTab(session, agentId, topicId = 'default') {
   if (storedTabId) {
     try {
       const tab = await chrome.tabs.get(storedTabId)
-      if (matchesSiteUrl(site, tab.url)) return prepareTab(storedTabId)
+      if (matchesSiteUrl(site, tab.url)) return prepareTabWithActivationFallback(storedTabId)
     } catch {
       delete session.tabIds[agentId]
     }
@@ -249,14 +305,14 @@ async function ensureTab(session, agentId, topicId = 'default') {
       const tabId = existingTabs[0].id
       session.tabIds[agentId] = tabId
       await saveSession(session, topicId)
-      return prepareTab(tabId)
+      return prepareTabWithActivationFallback(tabId)
     }
   }
 
   const tab = await chrome.tabs.create({ url: site.url, active: false })
   session.tabIds[agentId] = tab.id
   await saveSession(session, topicId)
-  await prepareTab(tab.id)
+  await prepareTabWithActivationFallback(tab.id)
   return tab.id
 }
 
@@ -325,14 +381,14 @@ async function runAgentWithRecovery(tabId, payload, onProgress) {
   }
 }
 
-async function runDiscussion(prompt, agentIds = DEFAULT_AGENTS, attachments = [], topicId = 'default', mentionSource = prompt, promptByAgent = {}) {
+async function runDiscussion(prompt, agentIds = DEFAULT_AGENTS, attachments = [], topicId = 'default', mentionSource = prompt, promptByAgent = {}, seatCodes = {}) {
   if (!prompt) throw new Error('请先写下要讨论的问题。')
   const requestedAgents = [...new Set(agentIds)].filter((agentId) => SITES[agentId])
-  const selectedAgents = resolveMentionedAgents(mentionSource, requestedAgents) || requestedAgents
+  const selectedAgents = resolveMentionedAgents(mentionSource, requestedAgents, seatCodes) || requestedAgents
   if (!selectedAgents.length) throw new Error('请至少选择一个 AI 席位。')
   const session = await recoverOrphanRound(topicId)
   if (session.activeRound) throw new Error('当前话题的席位正在回答，请等本轮结束后再发送。')
-  const requestId = `round-${Date.now()}`
+  const requestId = `round-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   liveRoundIds.add(requestId)
   session.activeRound = {
     id: requestId,
@@ -472,6 +528,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       topicId,
       String(message.mentionSource || message.prompt || ''),
       Object.fromEntries(Object.entries(message.promptByAgent || {}).map(([agentId, prompt]) => [agentId, String(prompt || '').trim().slice(0, 60000)])),
+      Object.fromEntries(Object.entries(message.seatCodes || {}).map(([agentId, code]) => [agentId, String(code || '')])),
     ),
     AIBS_SYNTHESIZE: async () => runDiscussion(
       String(message.prompt || '').trim().slice(0, 60000),

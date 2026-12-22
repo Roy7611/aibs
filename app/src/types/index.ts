@@ -1,5 +1,6 @@
 export type AgentId = 'deepseek' | 'kimi' | 'doubao' | 'qwen' | 'yuanbao' | 'chatgpt' | 'claude' | 'google' | 'gemini'
 export type DiscussionStage = 'think' | 'debate' | 'vote'
+export type DebateSide = 'red' | 'blue'
 export type LegacyDiscussionStage = 'question' | 'answers' | 'analysis' | 'verdict' | 'summary'
 export type StoredDiscussionStage = DiscussionStage | LegacyDiscussionStage
 export type AnswerStatus = 'idle' | 'running' | 'done' | 'error'
@@ -32,6 +33,8 @@ export interface AttachmentMeta {
 
 export interface Synthesis {
   chairmanId: AgentId
+  /** 纪要所属席位；chairmanId 仅保留为实际调用模型的兼容字段。 */
+  seatCode?: string
   text: string
   html: string
   createdAt: string
@@ -50,7 +53,50 @@ export interface UserVerdict {
   decidedAt: string
 }
 
-export type QuoteStance = 'quote' | 'agree' | 'disagree' | 'note'
+export type EvidenceLevel = 'fact' | 'inference' | 'speculation'
+export type EvidenceVerification = 'unverified' | 'verified' | 'disputed' | 'stale'
+export type MinutesIssueStatus = 'pending-evidence' | 'pending-vote' | 'pending-verdict' | 'decided'
+export type MinutesIssueSource = 'recorder' | 'challenge' | 'manual'
+
+export interface MinutesEvidence {
+  id: string
+  level: EvidenceLevel
+  claim: string
+  reference: string
+  excerpt: string
+  verification: EvidenceVerification
+}
+
+export interface MinutesIssue {
+  id: string
+  title: string
+  description: string
+  sourceType: MinutesIssueSource
+  sourceLabel: string
+  status: MinutesIssueStatus
+  roundId?: string
+  annotationId?: string
+  /** 从该问题发起的表决轮次；裁决结果仍由同一 VoteBoard 维护。 */
+  voteRoundId?: string
+  verdict?: UserVerdict
+  evidence: MinutesEvidence[]
+  createdAt: string
+  updatedAt: string
+}
+
+export interface TopicMinutes {
+  summary: string
+  /** 用户改过正文后，自动采集保留手工版本，不再被后续记录人纪要覆盖。 */
+  summaryEdited: boolean
+  issues: MinutesIssue[]
+  collectedModerationKeys: string[]
+  collectedAnnotationIds: string[]
+  /** 结构化问题采集器版本；升级解析规则后对旧纪要补扫一次。 */
+  collectorVersion: number
+  updatedAt: string
+}
+
+export type QuoteStance = 'quote' | 'agree' | 'disagree' | 'challenge' | 'note'
 
 export interface QuoteAnnotation {
   id: string
@@ -73,6 +119,10 @@ export interface Round {
   quotes?: QuoteAnnotation[]
   annotations?: QuoteAnnotation[]
   deletedAgentIds?: AgentId[]
+  /** 本轮开始时的席位占用快照，换 AI 后仍能还原本轮 A/B/C 身份。 */
+  seatCodes?: Partial<Record<AgentId, string>>
+  /** 自由辩论开始时的红蓝方快照；各抒己见和投票不展示阵营。 */
+  seatSides?: Partial<Record<AgentId, DebateSide>>
   stage?: StoredDiscussionStage
   attachments?: AttachmentMeta[]
   moderation?: Synthesis
@@ -80,6 +130,28 @@ export interface Round {
   verdict?: string
   userVerdict?: UserVerdict
   conclusion?: Conclusion
+  /** 非空时表示本轮是会议纪要中某个问题的独立表决。 */
+  minutesIssueId?: string
+  /** 投票动作结束后返回的工作模式；旧投票记录缺省时返回自由辩论。 */
+  returnStage?: 'think' | 'debate'
+}
+
+export type ProjectTemplateIcon = 'briefcase' | 'graduation' | 'flask' | 'product' | 'presentation' | 'lightbulb' | 'file'
+export type ProjectOutputFormat = 'docx' | 'pptx' | 'md'
+
+export interface ProjectTemplate {
+  id: string
+  name: string
+  icon: ProjectTemplateIcon
+  /** 一级标题表示成果文档，二级标题表示固定章节，不使用更深层级。 */
+  outline: string
+  summary: string
+  outputFormats: ProjectOutputFormat[]
+  /** 新建话题时按 A/B/C 席位自动带入的角色，会中仍可调整。 */
+  seatRoles: Record<string, string>
+  builtIn: boolean
+  createdAt: string
+  updatedAt: string
 }
 
 export interface Project {
@@ -87,6 +159,8 @@ export interface Project {
   name: string
   createdAt: string
   updatedAt: string
+  /** 创建项目时保存模板快照，后续模板修改或删除不影响历史项目。 */
+  template?: ProjectTemplate
   pinnedAt?: string
   archivedAt?: string
 }
@@ -96,14 +170,18 @@ export interface ContextBrief {
   text: string
   updatedAt: string
   sourceRoundIds: string[]
-  /** 共享纪要只能由首席 AI 撰写；没有该字段的旧纪要不得作为共享上下文发送。 */
+  /** 共享纪要只能由用户指定的记录人撰写；没有该字段的旧纪要不得作为共享上下文发送。 */
   authorId?: AgentId
+  /** 撰写时的记录人席位，换人后仍保留来源。 */
+  authorSeat?: string
 }
 
 export interface SeatDelivery {
   briefVersion: number
   lastEventSeq: number
   mode?: DiscussionStage
+  /** 首次席位说明、席位目录与研究目标的版本；一致时续问不再重复发送。 */
+  setupKey?: string
   updatedAt: string
 }
 
@@ -133,6 +211,7 @@ export type DiscussionEventDraft = Omit<DiscussionEvent, 'seq'> & { seq?: number
 
 export interface ContextPacket {
   prompt: string
+  setupKey: string
   briefVersion: number
   includesBrief: boolean
   fullSnapshot: boolean
@@ -152,15 +231,25 @@ export interface Topic {
   updatedAt: string
   rounds: Round[]
   selectedAgentIds: AgentId[]
+  /** 席位占用顺序，索引 0/1/2 分别对应 A/B/C；离开会议的席位仍保留编号。 */
   seatOrder?: AgentId[]
-  /** 当前话题中对外使用的匿名席位昵称；真实模型名只显示给本地用户。 */
-  seatNicknames?: Partial<Record<AgentId, string>>
+  /** 可选讨论角色，绑定 A/B/C 席位而不是 AI 模型。 */
+  seatRoles?: Record<string, string>
+  /** 面向用户的席位昵称，绑定 A/B/C 席位而不是 AI 模型。 */
+  seatNicknames?: Record<string, string>
+  /** 自由辩论的红蓝方，与角色和昵称相互独立。 */
+  seatSides?: Record<string, DebateSide>
+  /** 用户指定的记录人席位，换 AI 后职责不变。 */
+  recorderSeat?: string
   activeStage: StoredDiscussionStage
+  /** @deprecated 旧版首席模型，仅用于迁移 recorderSeat。 */
   chairmanId?: AgentId
   moderatorEnabled?: boolean
   contextBrief?: ContextBrief
-  /** 首席更新失败时阻止下一轮共享提问，直到首席成功重写纪要。 */
+  /** 记录人更新失败时阻止下一轮共享提问，直到成功重写纪要。 */
   contextBriefError?: string
+  /** 当前议题独立的结构化会议纪要，随 Topic 一起写入 IndexedDB。 */
+  minutes?: TopicMinutes
   deliveries?: Partial<Record<AgentId, SeatDelivery>>
 }
 
