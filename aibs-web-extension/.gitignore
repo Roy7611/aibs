@@ -1,0 +1,11 @@
+node_modules/
+dist/
+dist-extension/
+release/
+test-results/
+chrome-profile/
+edge-profile/
+*.log
+*.tsbuildinfo
+.DS_Store
+Thumbs.db

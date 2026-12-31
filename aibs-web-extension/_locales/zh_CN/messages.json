@@ -1,0 +1,14 @@
+{
+  "extensionName": {
+    "message": "AI头脑风暴",
+    "description": "扩展的中文显示名称"
+  },
+  "extensionDescription": {
+    "message": "多智能体圆桌会议：默认 DeepSeek 与 Kimi，可添加豆包、通义千问、腾讯元宝、ChatGPT、Claude、Google AI 和 Gemini 席位。",
+    "description": "扩展的中文简短说明"
+  },
+  "extensionActionTitle": {
+    "message": "打开 AI头脑风暴 工作台",
+    "description": "浏览器工具栏中的中文标题"
+  }
+}

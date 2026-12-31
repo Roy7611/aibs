@@ -1,0 +1,14 @@
+{
+  "extensionName": {
+    "message": "AI Brain Storm",
+    "description": "English display name of the extension"
+  },
+  "extensionDescription": {
+    "message": "Multi-agent roundtable meetings with DeepSeek and Kimi by default, plus optional Doubao, Qwen, Yuanbao, ChatGPT, Claude, Google AI, and Gemini seats.",
+    "description": "English short description of the extension"
+  },
+  "extensionActionTitle": {
+    "message": "Open AI Brain Storm workspace",
+    "description": "English title shown on the browser toolbar"
+  }
+}

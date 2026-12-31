@@ -1,0 +1,132 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">AI 头脑风暴</title>
+  <desc id="desc">五家 AI 的代表色组成五方圆桌轨道，中心星芒代表多个智能体碰撞后迸发的灵感；自动适配明亮与暗黑模式。</desc>
+
+  <style>
+    .theme-dark { display: none; }
+    @media (prefers-color-scheme: dark) {
+      .theme-light { display: none; }
+      .theme-dark { display: inline; }
+    }
+  </style>
+
+  <defs>
+    <!-- 明亮模式 -->
+    <linearGradient id="bgL" x1="56" y1="34" x2="458" y2="484" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.52" stop-color="#F8F9FF"/>
+      <stop offset="1" stop-color="#EBEFFF"/>
+    </linearGradient>
+    <radialGradient id="haloL" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(256 246) rotate(90) scale(218)">
+      <stop offset="0" stop-color="#7484FF" stop-opacity="0.22"/>
+      <stop offset="0.55" stop-color="#9B8CFF" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="topLightL" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(126 98) rotate(40) scale(220 160)">
+      <stop offset="0" stop-color="#72E5FF" stop-opacity="0.24"/>
+      <stop offset="1" stop-color="#72E5FF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sparkL" x1="256" y1="142" x2="256" y2="372" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2146D8"/>
+      <stop offset="0.52" stop-color="#4657E8"/>
+      <stop offset="1" stop-color="#7953E8"/>
+    </linearGradient>
+    <linearGradient id="edgeL" x1="64" y1="24" x2="448" y2="488" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#5269C7" stop-opacity="0.38"/>
+      <stop offset="0.46" stop-color="#7587E5" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#D67AA3" stop-opacity="0.26"/>
+    </linearGradient>
+    <filter id="orbitGlowL" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="5.5" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="sparkGlowL" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="11" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <g id="orbitL" fill="none" stroke-width="20" stroke-linecap="round">
+      <circle cx="256" cy="256" r="164" pathLength="100" stroke="#4165F5" stroke-dasharray="16 84" transform="rotate(-90 256 256)"/>
+      <circle cx="256" cy="256" r="164" pathLength="100" stroke="#DD7654" stroke-dasharray="16 84" transform="rotate(-18 256 256)"/>
+      <circle cx="256" cy="256" r="164" pathLength="100" stroke="#0FAF82" stroke-dasharray="16 84" transform="rotate(54 256 256)"/>
+      <circle cx="256" cy="256" r="164" pathLength="100" stroke="#7858E8" stroke-dasharray="16 84" transform="rotate(126 256 256)"/>
+      <circle cx="256" cy="256" r="164" pathLength="100" stroke="#46506E" stroke-dasharray="16 84" transform="rotate(198 256 256)"/>
+    </g>
+
+    <!-- 暗黑模式 -->
+    <linearGradient id="bgD" x1="56" y1="38" x2="456" y2="482" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#090E24"/>
+      <stop offset="0.52" stop-color="#141738"/>
+      <stop offset="1" stop-color="#211247"/>
+    </linearGradient>
+    <radialGradient id="haloD" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(256 248) rotate(90) scale(220)">
+      <stop offset="0" stop-color="#6C73FF" stop-opacity="0.42"/>
+      <stop offset="0.52" stop-color="#4B4BD8" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#16143D" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="topLightD" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(126 98) rotate(40) scale(220 160)">
+      <stop offset="0" stop-color="#7CEBFF" stop-opacity="0.19"/>
+      <stop offset="1" stop-color="#7CEBFF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sparkD" x1="256" y1="140" x2="256" y2="372" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.48" stop-color="#F7F5FF"/>
+      <stop offset="1" stop-color="#FFE6A6"/>
+    </linearGradient>
+    <linearGradient id="edgeD" x1="64" y1="24" x2="448" y2="488" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#B6C8FF" stop-opacity="0.44"/>
+      <stop offset="0.46" stop-color="#7F8CFF" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#FF8BC2" stop-opacity="0.34"/>
+    </linearGradient>
+    <filter id="orbitGlowD" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="7" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="sparkGlowD" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="13" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <g id="orbitD" fill="none" stroke-width="20" stroke-linecap="round">
+      <circle cx="256" cy="256" r="164" pathLength="100" stroke="#4D7CFF" stroke-dasharray="16 84" transform="rotate(-90 256 256)"/>
+      <circle cx="256" cy="256" r="164" pathLength="100" stroke="#FF8A66" stroke-dasharray="16 84" transform="rotate(-18 256 256)"/>
+      <circle cx="256" cy="256" r="164" pathLength="100" stroke="#2FE3A7" stroke-dasharray="16 84" transform="rotate(54 256 256)"/>
+      <circle cx="256" cy="256" r="164" pathLength="100" stroke="#9B7BFF" stroke-dasharray="16 84" transform="rotate(126 256 256)"/>
+      <circle cx="256" cy="256" r="164" pathLength="100" stroke="#AEB9DC" stroke-dasharray="16 84" transform="rotate(198 256 256)"/>
+    </g>
+  </defs>
+
+  <!-- 明亮模式 -->
+  <g class="theme-light">
+    <rect width="512" height="512" rx="112" fill="url(#bgL)"/>
+    <rect width="512" height="512" rx="112" fill="url(#haloL)"/>
+    <rect width="512" height="512" rx="112" fill="url(#topLightL)"/>
+    <rect x="8" y="8" width="496" height="496" rx="106" fill="none" stroke="#27336B" stroke-opacity="0.16" stroke-width="4"/>
+    <rect x="11" y="11" width="490" height="490" rx="103" fill="none" stroke="url(#edgeL)" stroke-width="2"/>
+    <use href="#orbitL" opacity="0.34" filter="url(#orbitGlowL)"/>
+    <use href="#orbitL"/>
+    <g filter="url(#sparkGlowL)">
+      <path d="M256 136C267 216 296 245 376 256C296 267 267 296 256 376C245 296 216 267 136 256C216 245 245 216 256 136Z" fill="url(#sparkL)"/>
+    </g>
+    <path d="M256 176C264 225 287 248 336 256C287 264 264 287 256 336C248 287 225 264 176 256C225 248 248 225 256 176Z" fill="#FFFFFF" fill-opacity="0.30"/>
+    <path d="M362 176L366 186L376 190L366 194L362 204L358 194L348 190L358 186Z" fill="#EF8A3E"/>
+    <path d="M150 322L153.5 330.5L162 334L153.5 337.5L150 346L146.5 337.5L138 334L146.5 330.5Z" fill="#12B887"/>
+    <path d="M112 54C171 20 343 19 401 55C340 32 173 32 112 54Z" fill="#FFFFFF" fill-opacity="0.72"/>
+  </g>
+
+  <!-- 暗黑模式 -->
+  <g class="theme-dark">
+    <rect width="512" height="512" rx="112" fill="url(#bgD)"/>
+    <rect width="512" height="512" rx="112" fill="url(#haloD)"/>
+    <rect width="512" height="512" rx="112" fill="url(#topLightD)"/>
+    <rect x="8" y="8" width="496" height="496" rx="106" fill="none" stroke="#030617" stroke-opacity="0.58" stroke-width="4"/>
+    <rect x="11" y="11" width="490" height="490" rx="103" fill="none" stroke="url(#edgeD)" stroke-width="2"/>
+    <use href="#orbitD" opacity="0.72" filter="url(#orbitGlowD)"/>
+    <use href="#orbitD"/>
+    <g filter="url(#sparkGlowD)">
+      <path d="M256 136C267 216 296 245 376 256C296 267 267 296 256 376C245 296 216 267 136 256C216 245 245 216 256 136Z" fill="url(#sparkD)"/>
+    </g>
+    <path d="M256 176C264 225 287 248 336 256C287 264 264 287 256 336C248 287 225 264 176 256C225 248 248 225 256 176Z" fill="#FFFFFF" fill-opacity="0.44"/>
+    <path d="M362 176L366 186L376 190L366 194L362 204L358 194L348 190L358 186Z" fill="#FFE29A" fill-opacity="0.96"/>
+    <path d="M150 322L153.5 330.5L162 334L153.5 337.5L150 346L146.5 337.5L138 334L146.5 330.5Z" fill="#7FE8FF" fill-opacity="0.92"/>
+    <path d="M112 54C171 20 343 19 401 55C340 32 173 32 112 54Z" fill="#FFFFFF" fill-opacity="0.12"/>
+  </g>
+</svg>
