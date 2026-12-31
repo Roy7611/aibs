@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from '@playwright/test'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const extensionRoot = path.join(root, 'dist')
+const extensionRoot = path.join(root, 'dist-extension')
 const output = path.join(root, 'test-results')
 const profile = path.join(output, 'screenshot-paste-chrome-profile')
 const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='

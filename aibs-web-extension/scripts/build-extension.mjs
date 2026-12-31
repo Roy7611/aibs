@@ -18,7 +18,7 @@ const files = [
   'README.md',
 ]
 
-await fs.access(path.join(root, 'app', 'dist', 'index.html'))
+await fs.access(path.join(root, 'extension-app', 'dist', 'index.html'))
 await fs.rm(dist, { recursive: true, force: true })
 for (const file of files) {
   const target = path.join(dist, file)

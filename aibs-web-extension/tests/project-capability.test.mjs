@@ -11,7 +11,7 @@ const context = await chromium.launchPersistentContext(profile, {
   channel: process.env.AIBS_BROWSER || 'msedge',
   headless: false,
   ignoreDefaultArgs: ['--disable-extensions'],
-  args: [`--disable-extensions-except=${path.join(root, 'dist')}`, `--load-extension=${path.join(root, 'dist')}`],
+  args: [`--disable-extensions-except=${path.join(root, 'dist-extension')}`, `--load-extension=${path.join(root, 'dist-extension')}`],
 })
 const errors = []
 try {

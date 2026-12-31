@@ -10,7 +10,7 @@ await fs.rm(profile, { recursive: true, force: true })
 const context = await chromium.launchPersistentContext(profile, {
   channel: process.env.AIBS_BROWSER || 'msedge', headless: false, ignoreDefaultArgs: ['--disable-extensions'],
   viewport: { width: 1440, height: 900 },
-  args: [`--disable-extensions-except=${path.join(root, 'dist')}`, `--load-extension=${path.join(root, 'dist')}`],
+  args: [`--disable-extensions-except=${path.join(root, 'dist-extension')}`, `--load-extension=${path.join(root, 'dist-extension')}`],
 })
 try {
   let worker = context.serviceWorkers()[0]
