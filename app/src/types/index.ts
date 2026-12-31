@@ -6,7 +6,7 @@ export type StoredDiscussionStage = DiscussionStage | LegacyDiscussionStage
 export type AnswerStatus = 'idle' | 'running' | 'done' | 'error'
 export type AnswerPhase = 'connecting' | 'thinking' | 'streaming'
 export type VoteChoice = 'yes' | 'no' | 'abstain'
-export type VerdictDecision = 'adopt' | 'reject' | 'revise' | 'discuss'
+export type VerdictDecision = 'adopt' | 'reject' | 'revise' | 'discuss' | 'custom'
 
 export interface Answer {
   status: AnswerStatus
@@ -16,6 +16,23 @@ export interface Answer {
   url: string
   /** 网页实时进度；旧记录没有该字段时由状态和正文推断。 */
   phase?: AnswerPhase
+  /** 从绑定的 AI 原网页抓回的手动补答。 */
+  capturedFromWeb?: boolean
+  capturedAt?: string
+  /** 针对原回答的单席追问、解释与求证，追加保存而不覆盖原文。 */
+  supplements?: AnswerSupplement[]
+}
+
+export type AnswerSupplementKind = 'followup' | 'explain' | 'verify'
+
+export interface AnswerSupplement {
+  id: string
+  kind: AnswerSupplementKind
+  quote: string
+  instruction: string
+  answer: Answer
+  createdAt: string
+  updatedAt: string
 }
 
 export interface AttachmentPayload {
@@ -75,6 +92,8 @@ export interface MinutesIssue {
   sourceLabel: string
   status: MinutesIssueStatus
   roundId?: string
+  /** 自动采集的原文，用于在求同存异或纪要正文中原位锚定和逐项裁决。 */
+  sourceQuote?: string
   annotationId?: string
   /** 从该问题发起的表决轮次；裁决结果仍由同一 VoteBoard 维护。 */
   voteRoundId?: string
@@ -105,6 +124,10 @@ export interface QuoteAnnotation {
   quote: string
   prefix?: string
   suffix?: string
+  /** 引用来自普通回答还是求同存异对照，用于回到正确的原文位置。 */
+  source?: 'answer' | 'comparison'
+  /** 引用来自卡片内某次单席补充；缺省表示原始回答。 */
+  supplementId?: string
   stance: QuoteStance
   note: string
   createdAt: string
@@ -126,6 +149,8 @@ export interface Round {
   stage?: StoredDiscussionStage
   attachments?: AttachmentMeta[]
   moderation?: Synthesis
+  /** 本轮独立的求同存异对照，不进入记录人共享纪要。 */
+  comparison?: Synthesis
   analysis?: Synthesis
   verdict?: string
   userVerdict?: UserVerdict
@@ -223,6 +248,17 @@ export interface ContextPacket {
   preview: string
 }
 
+export interface TopicBranchSource {
+  topicId: string
+  roundId: string
+  agentId: AgentId
+  quote: string
+  prefix?: string
+  suffix?: string
+  source?: 'answer' | 'comparison'
+  supplementId?: string
+}
+
 export interface Topic {
   id: string
   projectId: string
@@ -251,6 +287,9 @@ export interface Topic {
   /** 当前议题独立的结构化会议纪要，随 Topic 一起写入 IndexedDB。 */
   minutes?: TopicMinutes
   deliveries?: Partial<Record<AgentId, SeatDelivery>>
+  /** 从另一话题的选中原文创建分支时保留来源，不复制整段历史。 */
+  parentTopicId?: string
+  branchFrom?: TopicBranchSource
 }
 
 export interface AgentDefinition {
@@ -268,5 +307,4 @@ export interface ExtensionResult {
   started?: boolean
   roundId?: string
   session?: { rounds: Round[]; activeRound: Round | null }
-  results?: Array<{ agentId: AgentId; ok: boolean; error?: string }>
 }

@@ -1,7 +1,7 @@
 import type { MinutesIssue, Round, Topic, TopicMinutes } from '@/types'
 import { seatCodeForAgent } from '@/lib/discussion'
 
-const MINUTES_COLLECTOR_VERSION = 2
+const MINUTES_COLLECTOR_VERSION = 5
 
 export function createEmptyTopicMinutes(): TopicMinutes {
   return {
@@ -50,7 +50,7 @@ function newCollectedIssue(partial: Pick<MinutesIssue, 'id' | 'title' | 'descrip
 }
 
 /**
- * 从已有的记录人纪要和用户质疑增量采集结构化结果。
+ * 从已有的记录人纪要、求同存异和用户质疑增量采集结构化结果。
  * 已采集来源使用稳定 ID 去重；用户编辑过的问题和正文不被后续采集覆盖。
  */
 export function collectTopicMinutes(topic: Topic): TopicMinutes {
@@ -81,14 +81,57 @@ export function collectTopicMinutes(topic: Topic): TopicMinutes {
         recorderQuestions(moderation.text).forEach((title, questionIndex) => {
           const id = `recorder-${round.id}-${questionIndex + 1}`
           const normalizedTitle = normalizeIssueTitle(title)
-          // 程序只负责稳定的精确去重；跨措辞的语义合并由记录人完成。
-          if (issues.some((issue) => issue.id === id || normalizeIssueTitle(issue.title) === normalizedTitle)) return
+          const existingIndex = issues.findIndex((issue) => issue.id === id || normalizeIssueTitle(issue.title) === normalizedTitle)
+          if (existingIndex >= 0) {
+            const existing = issues[existingIndex]
+            if (!existing.sourceQuote) {
+              issues[existingIndex] = { ...existing, sourceQuote: title }
+              changed = true
+            }
+            return
+          }
           issues.push(newCollectedIssue({
             id,
             title,
             description: '',
             sourceType: 'recorder',
             sourceLabel: `记录人【${recorderSeat}】· 第 ${roundIndex + 1} 轮`,
+            sourceQuote: title,
+            roundId: round.id,
+          }))
+          changed = true
+        })
+      }
+    }
+
+    const comparison = round.comparison
+    if (comparison) {
+      const key = `comparison:${round.id}:${comparison.createdAt}`
+      if (!collectedModerationKeys.includes(key)) {
+        collectedModerationKeys.push(key)
+        changed = true
+      }
+      if (shouldRescanModerations || !base.collectedModerationKeys.includes(key)) {
+        const recorderSeat = comparison.seatCode || seatCodeForAgent(topic, comparison.chairmanId, round)
+        recorderQuestions(comparison.text).forEach((title, questionIndex) => {
+          const id = `comparison-${round.id}-${questionIndex + 1}`
+          const normalizedTitle = normalizeIssueTitle(title)
+          const existingIndex = issues.findIndex((issue) => issue.id === id || normalizeIssueTitle(issue.title) === normalizedTitle)
+          if (existingIndex >= 0) {
+            const existing = issues[existingIndex]
+            if (existing.roundId === round.id && !existing.sourceQuote) {
+              issues[existingIndex] = { ...existing, sourceQuote: title }
+              changed = true
+            }
+            return
+          }
+          issues.push(newCollectedIssue({
+            id,
+            title,
+            description: '',
+            sourceType: 'recorder',
+            sourceLabel: `求同存异【${recorderSeat}】· 第 ${roundIndex + 1} 轮`,
+            sourceQuote: title,
             roundId: round.id,
           }))
           changed = true
@@ -97,9 +140,15 @@ export function collectTopicMinutes(topic: Topic): TopicMinutes {
     }
 
     for (const annotation of round.annotations || []) {
-      if (annotation.stance !== 'challenge' || collectedAnnotationIds.includes(annotation.id)) continue
+      if (annotation.stance !== 'challenge') continue
       const id = `challenge-${annotation.id}`
-      if (!issues.some((issue) => issue.id === id)) {
+      const existingIndex = issues.findIndex((issue) => issue.id === id)
+      if (existingIndex >= 0 && !issues[existingIndex].sourceQuote) {
+        issues[existingIndex] = { ...issues[existingIndex], sourceQuote: annotation.quote.trim() }
+        changed = true
+      }
+      if (collectedAnnotationIds.includes(annotation.id)) continue
+      if (existingIndex < 0) {
         const shortQuote = annotation.quote.trim().replace(/\s+/g, ' ').slice(0, 80)
         issues.push(newCollectedIssue({
           id,
@@ -109,6 +158,7 @@ export function collectTopicMinutes(topic: Topic): TopicMinutes {
           sourceLabel: `【I】质疑【${seatCodeForAgent(topic, annotation.agentId, round)}】· 第 ${roundIndex + 1} 轮`,
           status: 'pending-evidence',
           roundId: round.id,
+          sourceQuote: annotation.quote.trim(),
           annotationId: annotation.id,
         }))
       }

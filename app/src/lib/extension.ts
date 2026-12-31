@@ -1,11 +1,4 @@
-import type { AttachmentPayload, ExtensionResult } from '@/types'
-
-export const isExtension = typeof chrome !== 'undefined' && Boolean(chrome.runtime?.sendMessage)
-
-export async function sendExtensionMessage(type: string, payload: Record<string, unknown> = {}): Promise<ExtensionResult> {
-  if (!isExtension) return { ok: false, error: '当前是界面预览模式。' }
-  return chrome.runtime.sendMessage({ type, ...payload }) as Promise<ExtensionResult>
-}
+import type { AttachmentPayload } from '@/types'
 
 export function fileToPayload(file: File): Promise<AttachmentPayload> {
   return new Promise((resolve, reject) => {

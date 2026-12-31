@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="AI头脑风暴（AI Brain Storm）浏览器扩展隐私政策，说明本地数据处理、第三方 AI 服务传输、用户选择与联系方式。">
+  <title>AI头脑风暴 隐私政策 · AI Brain Storm Privacy Policy</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root {
+      --ink: oklch(25% 0.025 235);
+      --muted: oklch(43% 0.025 235);
+      --paper: oklch(99% 0.004 235);
+      --page: oklch(97% 0.008 235);
+      --line: oklch(89% 0.012 235);
+      --accent: oklch(43% 0.085 185);
+      --accent-dark: oklch(34% 0.07 185);
+      --focus: oklch(65% 0.15 70);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-padding-top: 24px; }
+    @media (prefers-reduced-motion: no-preference) {
+      html { scroll-behavior: smooth; }
+    }
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      background: var(--page);
+      color: var(--ink);
+      font-family: "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+      font-size: 17px;
+      line-height: 1.75;
+      text-rendering: optimizeLegibility;
+    }
+    a { color: var(--accent-dark); text-underline-offset: 4px; }
+    a:hover { color: var(--accent); }
+    a:focus-visible {
+      outline: 3px solid var(--focus);
+      outline-offset: 4px;
+      border-radius: 4px;
+    }
+    .topbar {
+      border-bottom: 1px solid var(--line);
+      background: var(--paper);
+    }
+    .topbar-inner {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 16px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px 24px;
+    }
+    .brand {
+      color: var(--ink);
+      font-weight: 700;
+      text-decoration: none;
+      letter-spacing: 0.01em;
+    }
+    .language-links, .contact-links {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px 16px;
+    }
+    .language-links a, .contact-links a, .nav a {
+      min-height: 44px;
+      display: inline-flex;
+      align-items: center;
+      text-decoration: none;
+    }
+    .language-links a { font-weight: 650; }
+    .page {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 40px 24px 72px;
+      display: grid;
+      gap: 32px;
+    }
+    .intro { max-width: 75ch; }
+    .intro h1 {
+      margin: 0 0 12px;
+      font-size: clamp(2rem, 5vw, 3.4rem);
+      line-height: 1.16;
+      letter-spacing: -0.035em;
+      font-weight: 750;
+    }
+    .intro p { margin: 8px 0; color: var(--muted); }
+    .meta {
+      padding-top: 16px;
+      border-top: 1px solid var(--line);
+      font-size: 15px;
+    }
+    .layout { display: grid; gap: 32px; align-items: start; }
+    .nav {
+      padding: 8px 0;
+      border-top: 1px solid var(--line);
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0 20px;
+    }
+    .nav strong { padding: 10px 0; }
+    .nav a { color: var(--muted); font-size: 15px; }
+    .document {
+      min-width: 0;
+      max-width: 75ch;
+    }
+    article + article {
+      margin-top: 72px;
+      padding-top: 56px;
+      border-top: 2px solid var(--line);
+    }
+    article h2 {
+      margin: 0 0 24px;
+      font-size: clamp(1.75rem, 4vw, 2.5rem);
+      line-height: 1.25;
+      letter-spacing: -0.025em;
+    }
+    article h3 {
+      margin: 40px 0 12px;
+      font-size: 1.25rem;
+      line-height: 1.4;
+      scroll-margin-top: 24px;
+    }
+    article h4 {
+      margin: 24px 0 8px;
+      font-size: 1.05rem;
+      line-height: 1.45;
+    }
+    p { margin: 12px 0; }
+    ul, ol { padding-left: 1.5em; margin: 12px 0; }
+    li + li { margin-top: 8px; }
+    .summary {
+      margin: 24px 0;
+      padding: 20px 24px;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+    }
+    .summary p { margin: 0; }
+    .footer {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 24px;
+      border-top: 1px solid var(--line);
+      color: var(--muted);
+      font-size: 15px;
+    }
+    @media (min-width: 960px) {
+      .layout { grid-template-columns: 200px minmax(0, 1fr); gap: 56px; }
+      .nav {
+        position: sticky;
+        top: 24px;
+        display: block;
+        border-bottom: 0;
+      }
+      .nav strong, .nav a { display: flex; }
+    }
+    @media (max-width: 600px) {
+      body { font-size: 16px; }
+      .topbar-inner, .page, .footer { padding-left: 16px; padding-right: 16px; }
+      .page { padding-top: 28px; padding-bottom: 48px; }
+      .summary { padding: 16px; }
+      article + article { margin-top: 48px; padding-top: 40px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="https://www.syclive.com/">syclive.com</a>
+      <nav class="language-links" aria-label="语言 / Language">
+        <a href="#zh" lang="zh-CN">中文</a>
+        <a href="#en" lang="en">English</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="page">
+    <section class="intro" aria-labelledby="page-title">
+      <h1 id="page-title">隐私政策<br><span lang="en">Privacy Policy</span></h1>
+      <p>AI头脑风暴 · <span lang="en">AI Brain Storm</span></p>
+      <p>发布者 / Publisher：上海申扬计算机科技有限公司</p>
+      <p class="meta">生效日期 / Effective date：<time datetime="2026-12-31">2026 年 12 月 31 日 / December 31, 2026</time></p>
+    </section>
+
+    <div class="layout">
+      <nav class="nav" aria-label="政策章节">
+        <strong>政策章节</strong>
+        <a href="#zh-scope">适用范围</a>
+        <a href="#zh-data">处理的信息</a>
+        <a href="#zh-use">使用方式</a>
+        <a href="#zh-sharing">第三方传输</a>
+        <a href="#zh-retention">保存与删除</a>
+        <a href="#zh-control">用户控制</a>
+        <a href="#zh-security">安全</a>
+        <a href="#zh-contact">联系我们</a>
+      </nav>
+
+      <div class="document">
+        <article id="zh" lang="zh-CN">
+          <h2>AI头脑风暴 隐私政策</h2>
+          <div class="summary">
+            <p><strong>简要说明：</strong>本扩展本地优先，没有自身账号系统，不展示广告，也不把会议内容上传到发布者服务器。只有在你主动发起任务时，相关内容才会通过你选择的第三方 AI 官方网页提交给对应服务。</p>
+          </div>
+
+          <h3 id="zh-scope">一、我们是谁以及本政策的适用范围</h3>
+          <p>本政策说明上海申扬计算机科技有限公司提供的 AI头脑风暴 在 Microsoft Edge 中如何处理信息。AI头脑风暴 是一款本地优先的多智能体圆桌会议扩展，可帮助用户在所选第三方 AI 官方网页上发起提问，并在本地工作台中组织回答、辩论、投票、裁决、纪要、批注和导出。</p>
+          <p>本政策不代替 DeepSeek、Kimi、豆包、通义千问、腾讯元宝、ChatGPT、Claude、Google、Gemini 或 Microsoft 的隐私政策。第三方 AI 服务对其账号、网页和服务器上的数据处理负责。</p>
+
+          <h3 id="zh-data">二、我们处理的信息</h3>
+          <h4>1. 用户创建和保存的内容</h4>
+          <p>为提供会议功能，扩展会在当前 Edge 配置文件中处理并保存：</p>
+          <ul>
+            <li>研究项目、话题树、问题、讨论上下文和自定义成果模板；</li>
+            <li>席位选择、昵称、角色、阵营、记录人设置和界面偏好；</li>
+            <li>第三方 AI 回答、投票、用户裁决、纪要、引用批注和待裁决事项；</li>
+            <li>用户主动添加的图片、文本附件及与讨论相关的文件信息；</li>
+            <li>为恢复连续会话所需的 AI 标签页标识、部分页面地址和讨论状态。</li>
+          </ul>
+          <p>这些内容主要保存在扩展的 IndexedDB、chrome.storage.local 和 localStorage 中。chrome.storage.local 是本地存储，不是浏览器的云同步存储。</p>
+
+          <h4>2. 受支持网页中的讨论内容</h4>
+          <p>当用户点击席位、发起提问、追问、网页补答或合成任务时，扩展会在清单列出的第三方 AI 官方网页中：</p>
+          <ul>
+            <li>检测与当前服务有关的输入框、发送控件和生成状态；</li>
+            <li>填入用户主动提交的问题、上下文及所选附件；</li>
+            <li>读取与当前讨论有关的回答正文和必要的富文本内容；</li>
+            <li>读取标签页标识、URL、加载状态及导航失败信息，用于复用会话和显示错误。</li>
+          </ul>
+          <p>扩展只申请所列 AI 官方网站的访问权限，不申请访问所有网站，不建立通用浏览历史，也不将这些导航记录发送给发布者。</p>
+
+          <h4>3. 语音输入</h4>
+          <p>如用户使用语音输入，语音能力由浏览器或操作系统提供。音频是否上传、如何识别和保存，取决于 Microsoft Edge、操作系统及用户授权设置；扩展不使用发布者自有的语音识别服务器。</p>
+
+          <h4>4. 我们不主动收集的信息</h4>
+          <p>扩展自身没有账号系统，不要求用户向发布者注册，不申请 Cookie 权限，也不读取或保存第三方 AI 账号的密码、短信验证码、Cookie 或登录凭据。登录、注册和退出均发生在相应第三方官方网页中。</p>
+
+          <h3 id="zh-use">三、信息如何使用</h3>
+          <p>信息仅用于以下用户可见且与核心功能直接相关的用途：</p>
+          <ol>
+            <li>组织多 AI 席位的独立分析、自由辩论、投票、裁决和纪要；</li>
+            <li>在所选 AI 网页之间复用会话并抓回本次讨论的回答；</li>
+            <li>保存、恢复、管理和删除本地项目与话题；</li>
+            <li>生成用户主动请求的 JSON 备份和 Markdown 导出文件；</li>
+            <li>诊断受支持 AI 网页的连接或适配问题，并向用户显示错误原因。</li>
+          </ol>
+          <p>我们不将上述信息用于广告定向、用户画像、数据经纪或与圆桌会议无关的目的。</p>
+
+          <h3 id="zh-sharing">四、何时向第三方提供信息</h3>
+          <p>发布者没有接收会议内容的中转、分析或广告服务器。本版本未集成广告、行为分析或远程统计组件，也不会出售、出租或经纪用户数据。</p>
+          <p>只有在用户主动发起提问、追问、网页补答或合成任务时，相关问题、讨论上下文和用户选择的附件才会通过 HTTPS 直接提交给本次选择的第三方 AI 服务。接收方取决于用户选择的席位，可能包括 DeepSeek、Kimi、豆包、通义千问、腾讯元宝、ChatGPT、Claude、Google AI 或 Gemini。</p>
+          <p>如果问题、上下文或附件包含个人信息、网站内容或其他敏感信息，这些内容也会随用户的主动操作发送给所选服务。第三方对数据的保存、模型训练、内容审核和删除适用其自身规则；用户应在发送前阅读相应服务的隐私政策，并避免提交无权分享的内容。</p>
+          <p>当用户点击 AI 回答中的外部链接时，目标网站可能按其自身政策接收访问信息。扩展不会因此把本地会议数据库发送给该网站。</p>
+
+          <h3 id="zh-retention">五、本地保存、保留期限与删除</h3>
+          <p>本地内容会一直保留到用户删除它、清空扩展数据、移除扩展或清理相应浏览器配置文件数据为止，具体行为也受 Edge 设置影响。</p>
+          <p>用户可以通过以下方式管理本地内容：</p>
+          <ul>
+            <li>在工作台删除单个项目、话题或讨论内容；</li>
+            <li>在设置中使用“清空项目与话题”，清除本地项目、话题和讨论记录；</li>
+            <li>在 Edge 的扩展管理页面移除 AI头脑风暴；</li>
+            <li>通过 Edge 的网站数据／扩展数据管理功能清理相关本地存储。</li>
+          </ul>
+          <p>JSON 备份、Markdown 成果及其他已导出文件由用户自行管理，卸载扩展不会自动删除这些文件。已经提交到第三方 AI 网页的问题、附件和对话不会仅因清空本地数据而从第三方服务器删除，请在对应服务中另行管理。</p>
+
+          <h3 id="zh-control">六、用户选择与控制</h3>
+          <ul>
+            <li>选择启用哪些 AI 席位以及何时发送内容；</li>
+            <li>在发送前编辑问题、上下文和附件，避免包含敏感信息；</li>
+            <li>直接在第三方官方网页登录、退出或管理账号；</li>
+            <li>删除本地项目、话题和讨论，或清空本地工作区；</li>
+            <li>选择是否导出备份和成果，并自行保管导出文件；</li>
+            <li>随时禁用或移除扩展。</li>
+          </ul>
+
+          <h3 id="zh-security">七、安全说明</h3>
+          <p>扩展与受支持的第三方 AI 官方网页之间使用 HTTPS。本地内容依赖用户设备、操作系统和 Edge 配置文件的安全保护，扩展不额外宣称对本地数据库进行独立加密。请使用设备锁、浏览器配置文件保护及最新版 Edge，并谨慎处理包含个人信息、商业机密或认证信息的输入和导出文件。</p>
+
+          <h3 id="zh-minors">八、未成年人</h3>
+          <p>本扩展不是专门面向未成年人的产品。未成年人应在监护人指导下使用，并遵守各第三方 AI 服务的年龄和账号要求，不应提交自己或他人的敏感个人信息。</p>
+
+          <h3 id="zh-updates">九、政策更新</h3>
+          <p>如新增云同步、分析统计、广告、新的数据接收方或其他会改变数据处理方式的功能，我们会在提交相应扩展版本前更新本政策和商店数据披露。公开网页上会保留最新生效日期；重大变化将在扩展内或商品页面以适当方式提示。</p>
+
+          <h3 id="zh-contact">十、联系我们</h3>
+          <p>如对本政策、本地数据管理或第三方传输有疑问，请联系：</p>
+          <ul>
+            <li><strong>发布者：</strong>上海申扬计算机科技有限公司</li>
+            <li><strong>邮箱：</strong><a href="mailto:roshion.luo@syclive.com">roshion.luo@syclive.com</a></li>
+            <li><strong>官方网站：</strong><a href="https://www.syclive.com/">www.syclive.com</a></li>
+          </ul>
+          <p>对于第三方 AI 网页中已保存的账号或对话数据，请同时联系对应服务商行使相关权利。</p>
+        </article>
+
+        <article id="en" lang="en">
+          <h2>AI Brain Storm Privacy Policy</h2>
+          <div class="summary">
+            <p><strong>In brief:</strong> This local-first extension has no account system of its own, displays no ads, and does not upload meeting content to a publisher server. Only when you start a task is the relevant content submitted through the official page of the third-party AI service you selected.</p>
+          </div>
+
+          <h3 id="en-scope">1. Who we are and the scope of this policy</h3>
+          <p>This policy explains how AI Brain Storm, provided by 上海申扬计算机科技有限公司, handles information in Microsoft Edge. AI Brain Storm is a local-first, multi-agent roundtable extension that helps users ask questions on selected official third-party AI pages and organize replies, debates, votes, decisions, minutes, annotations, and exports in a local workspace.</p>
+          <p>This policy does not replace the privacy policies of DeepSeek, Kimi, Doubao, Qianwen, Tencent Yuanbao, ChatGPT, Claude, Google, Gemini, or Microsoft. Each third-party AI provider is responsible for processing data on its accounts, web pages, and servers.</p>
+
+          <h3 id="en-data">2. Information we process</h3>
+          <h4>2.1 Content created and saved by the user</h4>
+          <p>To provide meeting functionality, the extension processes and stores the following in the current Edge profile:</p>
+          <ul>
+            <li>Research projects, topic trees, prompts, discussion context, and custom result templates;</li>
+            <li>Seat selections, nicknames, roles, teams, note-taker settings, and interface preferences;</li>
+            <li>Third-party AI replies, votes, user decisions, minutes, quote annotations, and unresolved items;</li>
+            <li>Image and text attachments added by the user and discussion-related file information;</li>
+            <li>AI tab identifiers, some page URLs, and discussion state needed to restore continuous sessions.</li>
+          </ul>
+          <p>This content is primarily stored in the extension's IndexedDB, chrome.storage.local, and localStorage. chrome.storage.local is local storage, not the browser's synchronized cloud storage.</p>
+
+          <h4>2.2 Discussion content on supported web pages</h4>
+          <p>When the user clicks a seat or starts a question, follow-up, web reply capture, or synthesis task, the extension may perform the following on the declared official third-party AI pages:</p>
+          <ul>
+            <li>Detect the relevant input box, send controls, and generation state;</li>
+            <li>Insert the prompt, context, and selected attachments submitted by the user;</li>
+            <li>Read the reply text and necessary rich-text content related to the current discussion;</li>
+            <li>Read tab identifiers, URLs, loading state, and navigation failures to reuse sessions and display errors.</li>
+          </ul>
+          <p>The extension requests access only to the listed official AI websites, not all websites. It does not build a general browsing history or send these navigation records to the publisher.</p>
+
+          <h4>2.3 Speech input</h4>
+          <p>If speech input is used, the capability is provided by the browser or operating system. Whether audio is uploaded, recognized, or retained depends on Microsoft Edge, the operating system, and the user's permission settings. The extension does not use a publisher-operated speech recognition server.</p>
+
+          <h4>2.4 Information we do not actively collect</h4>
+          <p>The extension has no account system of its own and does not require registration with the publisher. It does not request Cookie permission and does not read or store third-party AI passwords, SMS verification codes, cookies, or sign-in credentials. Sign-in, registration, and sign-out take place on the relevant official third-party pages.</p>
+
+          <h3 id="en-use">3. How information is used</h3>
+          <p>Information is used only for the following user-visible purposes directly related to the core functionality:</p>
+          <ol>
+            <li>Organizing independent analyses, free-form debates, votes, decisions, and minutes across AI seats;</li>
+            <li>Reusing sessions across selected AI pages and retrieving replies for the current discussion;</li>
+            <li>Saving, restoring, managing, and deleting local projects and topics;</li>
+            <li>Generating JSON backups and Markdown exports requested by the user;</li>
+            <li>Diagnosing connection or adaptation issues on supported AI pages and showing actionable errors.</li>
+          </ol>
+          <p>We do not use this information for targeted advertising, user profiling, data brokerage, or purposes unrelated to the roundtable.</p>
+
+          <h3 id="en-sharing">4. When information is provided to third parties</h3>
+          <p>The publisher has no relay, analytics, or advertising server that receives meeting content. This version contains no advertising, behavioral analytics, or remote statistics components and does not sell, rent, or broker user data.</p>
+          <p>Only when the user starts a question, follow-up, web reply capture, or synthesis task are the relevant prompt, discussion context, and selected attachments submitted over HTTPS directly to the third-party AI service selected for that task. Depending on the selected seats, recipients may include DeepSeek, Kimi, Doubao, Qianwen, Tencent Yuanbao, ChatGPT, Claude, Google AI, or Gemini.</p>
+          <p>If the prompt, context, or attachments contain personal information, website content, or other sensitive information, that content is also sent to the selected service through the user's action. Each provider's own rules govern retention, model training, content review, and deletion. Users should review the relevant provider's privacy policy before sending and avoid submitting content they are not authorized to share.</p>
+          <p>When a user clicks an external link in an AI reply, the destination site may receive access information under its own policy. The extension does not send the local meeting database to that site as a result.</p>
+
+          <h3 id="en-retention">5. Local storage, retention, and deletion</h3>
+          <p>Local content is retained until the user deletes it, clears extension data, removes the extension, or clears data for the relevant browser profile. Edge settings may also affect this behavior.</p>
+          <p>Users can manage local content in the following ways:</p>
+          <ul>
+            <li>Delete individual projects, topics, or discussions in the workspace;</li>
+            <li>Use “Clear projects and topics” in Settings to remove local projects, topics, and discussion records;</li>
+            <li>Remove AI Brain Storm from Edge's extension management page;</li>
+            <li>Clear the relevant local storage through Edge's site data or extension data controls.</li>
+          </ul>
+          <p>Users are responsible for exported JSON backups, Markdown results, and other exported files. Removing the extension does not automatically delete those files. Prompts, attachments, and conversations already submitted to third-party AI pages are not deleted from third-party servers merely by clearing local data; manage them separately in the corresponding services.</p>
+
+          <h3 id="en-control">6. User choices and controls</h3>
+          <ul>
+            <li>Choose which AI seats to enable and when to send content;</li>
+            <li>Edit prompts, context, and attachments before sending to avoid sensitive information;</li>
+            <li>Sign in, sign out, or manage accounts directly on official third-party pages;</li>
+            <li>Delete local projects, topics, and discussions, or clear the local workspace;</li>
+            <li>Choose whether to export backups and results and retain control of exported files;</li>
+            <li>Disable or remove the extension at any time.</li>
+          </ul>
+
+          <h3 id="en-security">7. Security</h3>
+          <p>The extension communicates with supported official third-party AI pages over HTTPS. Local content relies on the security protections of the user's device, operating system, and Edge profile; the extension does not claim separate encryption of the local database. Use a device lock, browser profile protection, and the current version of Edge, and handle inputs and exports containing personal, confidential business, or authentication information with care.</p>
+
+          <h3 id="en-minors">8. Minors</h3>
+          <p>This extension is not specifically directed at minors. Minors should use it under guardian guidance, comply with each third-party AI provider's age and account requirements, and avoid submitting sensitive personal information about themselves or others.</p>
+
+          <h3 id="en-updates">9. Changes to this policy</h3>
+          <p>If cloud sync, analytics, advertising, new data recipients, or other features that change data handling are introduced, we will update this policy and the store disclosures before submitting the corresponding extension version. The latest effective date will appear on this public page. Material changes will be highlighted in the extension or store listing as appropriate.</p>
+
+          <h3 id="en-contact">10. Contact us</h3>
+          <p>For questions about this policy, local data management, or third-party transmission, contact:</p>
+          <ul>
+            <li><strong>Publisher:</strong> 上海申扬计算机科技有限公司</li>
+            <li><strong>Email:</strong> <a href="mailto:roshion.luo@syclive.com">roshion.luo@syclive.com</a></li>
+            <li><strong>Official website:</strong> <a href="https://www.syclive.com/">www.syclive.com</a></li>
+          </ul>
+          <p>For account or conversation data stored by a third-party AI service, please also contact the relevant provider to exercise your rights.</p>
+        </article>
+      </div>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <div class="contact-links">
+      <span>AI头脑风暴 · AI Brain Storm</span>
+      <a href="mailto:roshion.luo@syclive.com">roshion.luo@syclive.com</a>
+      <a href="https://www.syclive.com/">www.syclive.com</a>
+    </div>
+  </footer>
+</body>
+</html>

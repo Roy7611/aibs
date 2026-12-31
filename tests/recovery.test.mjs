@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from '@playwright/test'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const extensionRoot = path.join(root, 'dist')
+const extensionRoot = path.join(root, 'dist-extension')
 const output = path.join(root, 'test-results')
 const profile = path.join(output, 'recovery-chrome-profile')
 await fs.rm(profile, { recursive: true, force: true })
@@ -115,7 +115,14 @@ try {
   }, { prompt, topicId })
 
   await page.reload({ waitUntil: 'domcontentloaded' })
-  await page.locator('.answer-card[data-agent="deepseek"] .answer-status.done').waitFor({ timeout: 15000 })
+  try {
+    await page.locator('.answer-card[data-agent="deepseek"] .answer-status.done').waitFor({ timeout: 15000 })
+  } catch (error) {
+    console.log('恢复失败页面：', await page.locator('body').innerText())
+    console.log('恢复失败状态：', JSON.stringify(await page.evaluate((id) => chrome.runtime.sendMessage({ type: 'AIBS_GET_STATE', topicId: id }), topicId)))
+    await page.screenshot({ path: path.join(output, 'recovery-initial-failure.png'), fullPage: true })
+    throw error
+  }
   await page.locator('.answer-card[data-agent="google"] .answer-status.done').waitFor({ timeout: 15000 })
   assert.equal(await page.locator('.discussion-round').count(), 1)
   assert.equal(await page.locator('.answer-error').count(), 0)
@@ -255,7 +262,7 @@ try {
   assert.equal(reconciledPrompts.length, 3, '求同存异应单独调用记录人，不新增普通讨论轮次')
   assert.match(reconciledPrompts[2], /D 已恢复回答/)
   assert.match(reconciledPrompts[2], /“AI\+中医”在技术上可行/)
-  assert.match(reconciledPrompts[2], /共识与核心分歧/)
+  assert.match(reconciledPrompts[2], /## 共识[\s\S]*## 核心分歧/)
   assert.equal(await page.locator('.discussion-round').count(), roundCountBeforeReconcile)
   assert.match(await firstRound.locator('.moderation-content').innerText(), /记录人纪要/)
   await firstRound.screenshot({ path: path.join(output, 'round-reconcile.png') })
@@ -336,7 +343,7 @@ try {
   })
   await persistedFirstRound.locator('.answer-annotation').getByRole('button', { name: '加入对话框', exact: true }).click()
   assert.match(await page.locator('.composer-quote.disagree').getAttribute('title'), /三台车无法暴露拥堵/, '紧凑显示仍保留完整批注')
-  assert.match(await page.getByLabel('向所选 AI 席位提问').inputValue(), /^@A 我对上述观点表示反对/)
+  assert.match(await page.getByLabel('向所选 AI 席位提问').inputValue(), /^@A · 老弟 我对上述观点表示反对/)
   const roundsBeforeQuoteSend = await page.locator('.discussion-round').count()
   await page.getByRole('button', { name: '发送', exact: true }).click()
   await page.locator('.discussion-round').last().locator('.answer-status.done').waitFor({ timeout: 15000 })
@@ -344,10 +351,10 @@ try {
   assert.match(quoteAsk.prompt, /【I 的引用 1｜`A·老弟`｜反对】/)
   assert.match(quoteAsk.prompt, /先验证合规边界/)
   assert.match(quoteAsk.prompt, /【I 的批注】\n三台车无法暴露拥堵，建议至少模拟十台/)
-  assert.match(quoteAsk.prompt, /【I 的本轮发言】\n@A 我对上述观点表示反对/)
+  assert.match(quoteAsk.prompt, /【I 的本轮发言】\n@A · 老弟 我对上述观点表示反对/)
   assert.match(quoteAsk.promptByAgent.deepseek, /先验证合规边界/)
   assert.equal(await page.locator('.discussion-round').count(), roundsBeforeQuoteSend + 1)
-  assert.equal(await page.locator('.discussion-round').last().locator('.user-question').innerText(), '@A 我对上述观点表示反对。')
+  assert.equal(await page.locator('.discussion-round').last().locator('.user-question').innerText(), '@A · 老弟 我对上述观点表示反对。')
   assert.equal(await page.locator('.composer-quote').count(), 0)
   await page.screenshot({ path: path.join(output, 'annotations-flow.png'), fullPage: true })
 

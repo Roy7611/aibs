@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from '@playwright/test'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const extensionRoot = path.join(root, 'dist')
+const extensionRoot = path.join(root, 'dist-extension')
 const output = path.join(root, 'test-results')
 const profile = path.join(output, 'background-recorder-chrome-profile')
 await fs.rm(profile, { recursive: true, force: true })
@@ -95,7 +95,9 @@ try {
   const topicId = await page.evaluate(() => localStorage.getItem('aibs-active-topic') || 'default')
   const firstSynthesis = await page.evaluate(() => window.__backgroundSyntheses[0])
   assert.equal(firstSynthesis.topicId, `${topicId}::recorder`, '记录人必须使用独立后台会话')
+  assert.equal(firstSynthesis.projectName, '我的项目', '记录人后台会话也必须同步所属项目')
   assert.equal(await page.evaluate(() => window.__backgroundAsks[0].topicId), topicId)
+  assert.equal(await page.evaluate(() => window.__backgroundAsks[0].projectName), '我的项目', '普通发问必须传递所属项目')
 
   await composer.fill('第二轮：记录人尚未完成也要继续讨论。')
   await page.screenshot({ path: path.join(output, 'background-recorder-nonblocking.png'), fullPage: true })

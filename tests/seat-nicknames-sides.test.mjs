@@ -54,7 +54,7 @@ try {
     const selectedAgentIds = ['deepseek', 'kimi']
     const topic = {
       id: 'seat-nicknames-topic', projectId: 'project-default', title: '昵称与阵营测试', createdAt: now, updatedAt: now,
-      selectedAgentIds, seatOrder: selectedAgentIds, activeStage: 'debate', recorderSeat: 'A', moderatorEnabled: true, deliveries: {},
+      selectedAgentIds, seatOrder: selectedAgentIds, activeStage: 'think', recorderSeat: 'A', moderatorEnabled: true, deliveries: {},
       seatNicknames: { A: '老弟', B: '老K' }, seatSides: { A: 'red', B: 'blue' }, seatRoles: { A: '质疑者', B: '取证者' },
       minutes: {
         summary: '## 各方关键立场与依据\n\n`A·老弟` 保留质疑，`B·老K` 要求补充证据。',
@@ -92,9 +92,28 @@ try {
   await page.reload()
   await page.locator('#nickname-debate-round').waitFor()
 
+  assert.equal(await page.getByRole('button', { name: '切换到各抒己见模式', exact: true }).getAttribute('aria-pressed'), 'true', '必须覆盖用户当前的各抒己见场景')
   assert.equal(await page.locator('.seat-button[data-agent="deepseek"] .seat-label strong').innerText(), 'DeepSeek')
-  assert.match(await page.locator('.seat-button[data-agent="deepseek"] .seat-label small').innerText(), /老弟 · 质疑者 · 红方/)
-  assert.match(await page.locator('.seat-button[data-agent="kimi"] .seat-label small').innerText(), /老K · 取证者 · 蓝方/)
+  assert.equal(await page.locator('.seat-button[data-agent="deepseek"] .seat-label small').textContent(), 'A·老弟·质疑者')
+  assert.equal(await page.locator('.seat-button[data-agent="kimi"] .seat-label small').textContent(), 'B·老K·取证者')
+  assert.ok(await page.locator('.seat-button[data-agent="deepseek"]').evaluate((seat) => seat.classList.contains('side-red')), '席位保留红方颜色')
+  assert.ok(await page.locator('.seat-button[data-agent="kimi"]').evaluate((seat) => seat.classList.contains('side-blue')), '席位保留蓝方颜色')
+  for (const [agentId, side] of [['deepseek', 'red'], ['kimi', 'blue']]) {
+    const seat = page.locator(`.seat-button[data-agent="${agentId}"]`)
+    const badge = seat.locator('.seat-code-badge')
+    assert.equal(await badge.innerText(), agentId === 'deepseek' ? 'A' : 'B')
+    assert.equal(
+      await badge.evaluate((element) => getComputedStyle(element).backgroundColor),
+      await page.locator(`#nickname-debate-round .answer-card[data-agent="${agentId}"] .compact-seat-code`).evaluate((element) => getComputedStyle(element).color),
+      `${side} 方席位代号必须使用对应的阵营底色`,
+    )
+    assert.equal(
+      await seat.locator('.seat-member-copy').evaluate((element) => getComputedStyle(element).color),
+      await seat.locator('.seat-label small').evaluate((element) => getComputedStyle(element).color),
+      '昵称和角色保持普通文字颜色',
+    )
+  }
+  assert.equal(await page.locator('.seat-strip .seat-check').count(), 0, '席位卡不显示重复的入会勾图标')
   assert.equal(await page.locator('#nickname-think-round .seat-tag.red, #nickname-think-round .seat-tag.blue').count(), 0, '各抒己见不展示阵营')
   const debate = page.locator('#nickname-debate-round')
   assert.equal(await debate.locator('code.seat-tag[data-seat-code="A"]').getAttribute('title'), '席位 A · 老弟 · 红方')
@@ -103,6 +122,9 @@ try {
   assert.ok(await debate.locator('code.seat-tag[data-seat-code="B"]').evaluate((tag) => tag.classList.contains('blue')))
   await page.locator('.topbar').screenshot({ path: path.join(output, 'seat-nicknames-topbar.png') })
 
+  await page.getByRole('button', { name: '切换到自由辩论模式', exact: true }).click()
+  await page.getByRole('button', { name: '切换到自由辩论模式', exact: true }).waitFor()
+  assert.equal(await page.getByRole('button', { name: '切换到自由辩论模式', exact: true }).getAttribute('aria-pressed'), 'true')
   await page.getByRole('button', { name: '席位与角色', exact: true }).click()
   await page.getByLabel('席位 A 的昵称').fill('小证')
   await page.getByLabel('席位 B 的昵称').fill('小K')
@@ -120,7 +142,7 @@ try {
   assert.equal(saved.seatSides.B, 'red')
   assert.equal(saved.rounds[1].seatSides.deepseek, 'red', '历史轮次保留原红方')
   assert.equal(saved.rounds[1].seatSides.kimi, 'blue', '历史轮次保留原蓝方')
-  assert.match(await page.locator('.seat-button[data-agent="deepseek"] .seat-label small').innerText(), /小证 · 质疑者 · 蓝方/)
+  assert.equal(await page.locator('.seat-button[data-agent="deepseek"] .seat-label small').textContent(), 'A·小证·质疑者')
   assert.equal(await debate.locator('code.seat-tag[data-seat-code="A"]').innerText(), 'A·老弟', '历史 Markdown 原文不被改名重写')
   assert.equal(await debate.locator('.seat-tag[data-seat-code="B"]').first().innerText(), 'B·小K', '旧【B】标记按当前昵称显示')
   assert.ok(await debate.locator('code.seat-tag[data-seat-code="A"]').evaluate((tag) => tag.classList.contains('red')), '历史正文仍按轮次快照显示红方')
@@ -141,6 +163,15 @@ try {
   assert.equal(await page.getByLabel('席位 A 的昵称').inputValue(), '小证')
   assert.equal(await page.getByLabel('席位 A 的角色').inputValue(), '质疑者')
   assert.equal(await page.getByLabel('席位 A 的辩论阵营').inputValue(), 'blue')
+  await page.getByLabel('席位 B 的辩论阵营').selectOption('')
+  await page.getByRole('button', { name: '保存席位设置', exact: true }).click()
+  const neutral = await readTopic(page)
+  assert.equal(neutral.seatSides.A, 'blue', '其他席位的阵营设置不受影响')
+  assert.equal(neutral.seatSides.B, undefined, '恢复中立后不再保存红蓝方')
+  assert.equal(await page.locator('.seat-button[data-agent="kimi"].side-red, .seat-button[data-agent="kimi"].side-blue').count(), 0)
+  assert.equal(await page.locator('.seat-button[data-agent="kimi"] .seat-code-badge').evaluate((badge) => getComputedStyle(badge).color), await page.locator('.seat-button[data-agent="kimi"] .seat-label small').evaluate((label) => getComputedStyle(label).color), '中立席位使用普通灰色文字')
+  await page.getByRole('button', { name: '席位与角色', exact: true }).click()
+  assert.equal(await page.getByLabel('席位 B 的辩论阵营').inputValue(), '', '重新打开后仍应显示中立')
   assert.deepEqual(errors, [])
   assert.deepEqual(notFound, [])
 

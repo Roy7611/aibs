@@ -185,19 +185,6 @@ document.querySelector('#new-session').addEventListener('click', async () => {
   if (!result?.ok) showNotice(result?.error || '新建讨论失败。')
   await refresh()
 })
-document.querySelector('#diagnose').addEventListener('click', async () => {
-  showNotice('正在检测两个网页…')
-  const result = await message('AIBS_DIAGNOSE')
-  if (!result?.results) {
-    showNotice(result?.error || '检测失败。')
-    return
-  }
-  showNotice(result.results.map((item) => {
-    const name = AGENTS[item.agentId].name
-    return item.ok ? `${name}：网页就绪` : `${name}：${item.error || '请登录并打开对话页'}`
-  }).join('\n'))
-  await refresh()
-})
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes['aibs-session']) {
     session = changes['aibs-session'].newValue
