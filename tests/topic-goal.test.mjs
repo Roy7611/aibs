@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from '@playwright/test'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const extensionRoot = path.join(root, 'dist')
+const extensionRoot = path.join(root, 'dist-extension')
 const profile = path.join(root, 'test-results', 'topic-goal-chrome-profile')
 await fs.rm(profile, { recursive: true, force: true })
 
