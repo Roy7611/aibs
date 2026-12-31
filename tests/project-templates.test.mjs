@@ -154,6 +154,40 @@ try {
   assert.match(synthesis.prompt, /## 下一步与所需证据/)
 
   await openNewProjectDialog(page)
+  assert.equal(await page.getByLabel('新项目模板').locator('option[value="preset-product-development"]').count(), 0, '旧的混合模板不再用于新建项目')
+  await page.getByLabel('新项目模板').selectOption('preset-product-feasibility')
+  assert.match(await page.getByLabel('模板目录预览').innerText(), /## 技术可行性/)
+  assert.match(await page.getByLabel('模板目录预览').innerText(), /## 立项结论与决策条件/)
+  assert.doesNotMatch(await page.getByLabel('模板目录预览').innerText(), /## 功能需求与优先级/)
+  await page.getByLabel('新话题的项目名称').fill('产品可研验证项目')
+  await page.getByLabel('新话题标题').fill('是否值得立项')
+  await page.getByRole('button', { name: '创建话题', exact: true }).click()
+  await page.locator('.conversation-title-copy strong').filter({ hasText: '是否值得立项' }).waitFor()
+
+  await openNewProjectDialog(page)
+  await page.getByLabel('新项目模板').selectOption('preset-product-prd')
+  assert.match(await page.getByLabel('模板目录预览').innerText(), /## 功能需求与优先级/)
+  assert.match(await page.getByLabel('模板目录预览').innerText(), /## 验收标准与迭代计划/)
+  assert.doesNotMatch(await page.getByLabel('模板目录预览').innerText(), /## 市场、竞品与差异化/)
+  await page.getByLabel('新话题的项目名称').fill('产品PRD验证项目')
+  await page.getByLabel('新话题标题').fill('定义首期产品需求')
+  await page.screenshot({ path: path.join(output, 'product-template-split.png'), fullPage: true })
+  await page.getByRole('button', { name: '创建话题', exact: true }).click()
+  await page.locator('.conversation-title-copy strong').filter({ hasText: '定义首期产品需求' }).waitFor()
+
+  projects = await readStore(page, 'projects')
+  const feasibilityProject = projects.find((project) => project.name === '产品可研验证项目')
+  const prdProject = projects.find((project) => project.name === '产品PRD验证项目')
+  assert.ok(feasibilityProject)
+  assert.ok(prdProject)
+  assert.deepEqual(feasibilityProject.template.outputFormats, ['docx', 'pptx'])
+  assert.deepEqual(feasibilityProject.template.seatRoles, { A: '市场取证者', B: '技术评估者', C: '毒舌VC' })
+  assert.deepEqual(prdProject.template.outputFormats, ['docx'])
+  assert.deepEqual(prdProject.template.seatRoles, { A: '用户代表', B: '技术架构师', C: '测试质疑者' })
+  const prdTopic = (await readStore(page, 'topics')).find((topic) => topic.projectId === prdProject.id)
+  assert.deepEqual(prdTopic.seatRoles, prdProject.template.seatRoles, 'PRD 席位角色应带入新话题')
+
+  await openNewProjectDialog(page)
   await page.getByRole('button', { name: '管理模板', exact: true }).click()
   const manager = page.locator('.template-manager-dialog')
   await manager.waitFor()
@@ -234,6 +268,8 @@ try {
   console.log(JSON.stringify({
     result: 'PASS',
     presetTemplateSnapshot: true,
+    productTemplatesSplit: true,
+    productTemplateRoles: { feasibility: feasibilityProject.template.seatRoles, prd: prdProject.template.seatRoles },
     outputFormats: businessProject.template.outputFormats,
     templateIncludedInIndependentAndRecorderPrompts: true,
     stableFollowupOmitsTemplate: true,

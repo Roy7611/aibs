@@ -83,7 +83,7 @@ try {
     const expandRect = expand.getBoundingClientRect()
     return expandRect.top >= footerRect.top && expandRect.bottom <= footerRect.bottom + 1
   })
-  assert.equal(actionsInOneRow, true, '展开阅读全文没有与原网页、复制合并为同一行。')
+  assert.equal(actionsInOneRow, true, '展开按钮没有与原网页、复制合并为同一行。')
   const previewHeight = await card.locator('.answer-content').evaluate((element) => element.getBoundingClientRect().height)
   assert.ok(previewHeight <= 145, `收起后的内容过高：${previewHeight}`)
   await workspace.screenshot({ path: 'test-results/answer-card-collapsed.png' })
@@ -107,7 +107,7 @@ try {
   assert.equal(await card.evaluate((element) => element.classList.contains('collapsed')), false)
 
   await card.getByRole('button', { name: '收起 ChatGPT 回答', exact: true }).click()
-  const previewButton = card.getByRole('button', { name: '展开阅读全文', exact: true })
+  const previewButton = card.getByRole('button', { name: '展开', exact: true })
   await previewButton.waitFor()
   await previewButton.click()
   await card.locator('.answer-expand-preview').waitFor({ state: 'detached' })

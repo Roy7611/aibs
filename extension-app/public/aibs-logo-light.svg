@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">AI 头脑风暴 · 明亮模式</title>
+  <desc id="desc">五家 AI 的代表色组成五方圆桌轨道：DeepSeek 蓝、Claude 橙、腾讯元宝绿、通义千问紫与 Kimi 石墨灰，中心星芒代表灵感迸发。</desc>
+
+  <defs>
+    <linearGradient id="bg" x1="56" y1="34" x2="458" y2="484" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.52" stop-color="#F8F9FF"/>
+      <stop offset="1" stop-color="#EBEFFF"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(256 246) rotate(90) scale(218)">
+      <stop offset="0" stop-color="#7484FF" stop-opacity="0.22"/>
+      <stop offset="0.55" stop-color="#9B8CFF" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="topLight" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(126 98) rotate(40) scale(220 160)">
+      <stop offset="0" stop-color="#72E5FF" stop-opacity="0.24"/>
+      <stop offset="1" stop-color="#72E5FF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="spark" x1="256" y1="142" x2="256" y2="372" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2146D8"/>
+      <stop offset="0.52" stop-color="#4657E8"/>
+      <stop offset="1" stop-color="#7953E8"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="64" y1="24" x2="448" y2="488" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#5269C7" stop-opacity="0.38"/>
+      <stop offset="0.46" stop-color="#7587E5" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#D67AA3" stop-opacity="0.26"/>
+    </linearGradient>
+    <filter id="orbitGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="5.5" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <filter id="sparkGlow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="11" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <!-- 五方圆桌：每段约占 57.6°，间隙约 14.4° -->
+    <g id="orbit" fill="none" stroke-width="20" stroke-linecap="round">
+      <!-- DeepSeek · 蓝 -->
+      <circle cx="256" cy="256" r="164" pathLength="100" stroke="#4165F5" stroke-dasharray="16 84" transform="rotate(-90 256 256)"/>
+      <!-- Claude · 陶土橙 -->
+      <circle cx="256" cy="256" r="164" pathLength="100" stroke="#DD7654" stroke-dasharray="16 84" transform="rotate(-18 256 256)"/>
+      <!-- 腾讯元宝 · 翡翠绿 -->
+      <circle cx="256" cy="256" r="164" pathLength="100" stroke="#0FAF82" stroke-dasharray="16 84" transform="rotate(54 256 256)"/>
+      <!-- 通义千问 · 紫 -->
+      <circle cx="256" cy="256" r="164" pathLength="100" stroke="#7858E8" stroke-dasharray="16 84" transform="rotate(126 256 256)"/>
+      <!-- Kimi · 石墨灰 -->
+      <circle cx="256" cy="256" r="164" pathLength="100" stroke="#46506E" stroke-dasharray="16 84" transform="rotate(198 256 256)"/>
+    </g>
+  </defs>
+
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <rect width="512" height="512" rx="112" fill="url(#halo)"/>
+  <rect width="512" height="512" rx="112" fill="url(#topLight)"/>
+
+  <rect x="8" y="8" width="496" height="496" rx="106" fill="none" stroke="#27336B" stroke-opacity="0.16" stroke-width="4"/>
+  <rect x="11" y="11" width="490" height="490" rx="103" fill="none" stroke="url(#edge)" stroke-width="2"/>
+
+  <use href="#orbit" opacity="0.34" filter="url(#orbitGlow)"/>
+  <use href="#orbit"/>
+
+  <g filter="url(#sparkGlow)">
+    <path d="M256 136C267 216 296 245 376 256C296 267 267 296 256 376C245 296 216 267 136 256C216 245 245 216 256 136Z" fill="url(#spark)"/>
+  </g>
+  <path d="M256 176C264 225 287 248 336 256C287 264 264 287 256 336C248 287 225 264 176 256C225 248 248 225 256 176Z" fill="#FFFFFF" fill-opacity="0.30"/>
+
+  <path d="M362 176L366 186L376 190L366 194L362 204L358 194L348 190L358 186Z" fill="#EF8A3E"/>
+  <path d="M150 322L153.5 330.5L162 334L153.5 337.5L150 346L146.5 337.5L138 334L146.5 330.5Z" fill="#12B887"/>
+
+  <path d="M112 54C171 20 343 19 401 55C340 32 173 32 112 54Z" fill="#FFFFFF" fill-opacity="0.72"/>
+</svg>

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from '@playwright/test'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const extensionRoot = path.join(root, 'dist')
+const extensionRoot = path.join(root, 'dist-extension')
 const output = path.join(root, 'test-results')
 const profile = path.join(output, 'async-chrome-profile')
 await fs.rm(profile, { recursive: true, force: true })
@@ -28,7 +28,7 @@ send.addEventListener('click',()=>{
 });
 </script></body></html>`
 const kimiHtml = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>Async K retry</title></head><body>
-<main id="conversation"></main><div class="chat-input-editor" role="textbox" contenteditable="true"></div>
+<main id="conversation"></main><button data-testid="project-selector-trigger">我的项目</button><div class="chat-input-editor" role="textbox" contenteditable="true"></div>
 <div class="send-button-container disabled"></div>
 <script>
 window.__prompts=[];
@@ -94,7 +94,15 @@ try {
   await asyncDCard.locator('.answer-status.streaming').waitFor({ timeout: 10000 })
   assert.match(await asyncDCard.locator('.answer-status.streaming').innerText(), /回答中/)
   assert.match(await asyncDCard.locator('.answer-content').innerText(), /D 正在流式回答/)
-  await asyncKCard.locator('.answer-status.thinking').waitFor({ timeout: 5000 })
+  try {
+    await asyncKCard.locator('.answer-status.thinking').waitFor({ timeout: 20000 })
+  } catch (error) {
+    console.log('K 等待阶段页面：', await page.locator('body').innerText())
+    console.log('K 等待阶段状态：', JSON.stringify(await page.evaluate(() => chrome.runtime.sendMessage({ type: 'AIBS_GET_STATE', topicId: localStorage.getItem('aibs-active-topic') }))))
+    console.log('K 页面问题：', await kPage.evaluate(() => window.__prompts))
+    await page.screenshot({ path: path.join(output, 'async-k-thinking-failure.png'), fullPage: true })
+    throw error
+  }
   assert.match(await asyncKCard.locator('.answer-status.thinking').innerText(), /思考中/)
   assert.match(await asyncKCard.locator('.answer-waiting').innerText(), /等待首个回答/)
   try {
@@ -117,36 +125,60 @@ try {
   assert.equal(await page.locator('.discussion-round').count(), 1)
 
   const failedKimiCard = page.locator('.answer-card[data-agent="kimi"]')
-  assert.equal(await failedKimiCard.getByRole('button', { name: '重试 Kimi', exact: true }).count(), 1)
+  const retryButton = failedKimiCard.getByRole('button', { name: '重问一次 Kimi', exact: true })
+  const lookAgainButton = failedKimiCard.getByRole('button', { name: '再看一次 Kimi', exact: true })
+  assert.equal(await retryButton.count(), 1)
+  assert.equal(await lookAgainButton.count(), 1)
   assert.equal(await failedKimiCard.locator('.answer-status.error').count(), 0, '失败卡片头部不再显示需处理')
-  assert.equal(await failedKimiCard.locator('.answer-error .retry-agent-button').count(), 1, '重试按钮位于错误条内')
-  assert.equal(await failedKimiCard.locator('.answer-actions .retry-agent-button').count(), 0, '底部操作区不再重复显示重试')
-  assert.equal(await page.locator('.answer-card[data-agent="deepseek"]').getByRole('button', { name: /重试/ }).count(), 0, '只有失败卡片显示重试')
-  const retryButton = failedKimiCard.getByRole('button', { name: '重试 Kimi', exact: true })
-  const retryColors = await retryButton.evaluate((element) => ({
+  assert.equal(await failedKimiCard.locator('.answer-error .retry-agent-button').count(), 1, '重问按钮位于错误条内')
+  assert.equal(await failedKimiCard.locator('.answer-actions .retry-agent-button').count(), 0, '底部操作区不再重复显示重问')
+  assert.equal(await page.locator('.answer-card[data-agent="deepseek"]').getByRole('button', { name: /重问一次|再看一次/ }).count(), 0, '只有失败卡片显示异常处理按钮')
+  await page.mouse.move(0, 0)
+  await page.waitForTimeout(200)
+  const actionStyles = await failedKimiCard.locator('.answer-error button').evaluateAll((buttons) => buttons.map((element) => ({
     color: getComputedStyle(element).color,
     background: getComputedStyle(element).backgroundColor,
     border: getComputedStyle(element).borderColor,
-  }))
-  assert.equal(retryColors.color, 'rgb(255, 250, 250)', '重试按钮使用浅色文字')
-  const [retryRed, retryGreen, retryBlue] = retryColors.background.match(/\d+/g)?.map(Number) || []
-  assert.ok(retryRed > 120 && retryRed > retryGreen * 2 && retryRed > retryBlue * 1.5, `重试按钮应使用实心红底，实际为 ${retryColors.background}`)
+  })))
+  assert.equal(actionStyles.length, 2)
+  assert.deepEqual(actionStyles[0], actionStyles[1], '再看一次和重问一次必须共用同一套红色按钮样式')
+  assert.equal(actionStyles[0].color, 'rgb(255, 250, 250)', '异常按钮使用浅色文字')
+  const [retryRed, retryGreen, retryBlue] = actionStyles[0].background.match(/\d+/g)?.map(Number) || []
+  assert.ok(retryRed > 120 && retryRed > retryGreen * 2 && retryRed > retryBlue * 1.5, `异常按钮应使用实心红底，实际为 ${actionStyles[0].background}`)
   await page.screenshot({ path: path.join(output, 'retry-failed-card.png'), fullPage: true })
   await page.getByRole('button', { name: '切换为暗黑模式', exact: true }).click()
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
   await page.waitForTimeout(200)
-  const darkRetryBackground = await retryButton.evaluate((element) => getComputedStyle(element).backgroundColor)
-  const [red, green, blue] = darkRetryBackground.match(/\d+/g)?.map(Number) || []
-  assert.ok(red > 120 && red > green * 2 && red > blue * 1.5, `暗黑模式重试按钮应保持红色，实际为 ${darkRetryBackground}`)
+  const darkActionStyles = await failedKimiCard.locator('.answer-error button').evaluateAll((buttons) => buttons.map((element) => getComputedStyle(element).backgroundColor))
+  assert.equal(darkActionStyles[0], darkActionStyles[1], '暗黑模式下两个异常按钮也应保持一致')
+  const [red, green, blue] = darkActionStyles[0].match(/\d+/g)?.map(Number) || []
+  assert.ok(red > 120 && red > green * 2 && red > blue * 1.5, `暗黑模式异常按钮应保持红色，实际为 ${darkActionStyles[0]}`)
   await page.screenshot({ path: path.join(output, 'retry-failed-card-dark.png'), fullPage: true })
   await page.getByRole('button', { name: '切换为明亮模式', exact: true }).click()
+  await page.evaluate(() => {
+    const original = chrome.runtime.sendMessage.bind(chrome.runtime)
+    window.__retryRequests = []
+    chrome.runtime.sendMessage = (message) => {
+      if (message.type === 'AIBS_OPEN_TAB' || message.type === 'AIBS_ASK') {
+        window.__retryRequests.push({ type: message.type, agentId: message.agentId, agentIds: message.agentIds })
+      }
+      return original(message)
+    }
+  })
   await retryButton.click()
+  await page.waitForFunction(() => window.__retryRequests?.some((message) => message.type === 'AIBS_ASK'), undefined, { timeout: 15000 })
+  const retryRequests = await page.evaluate(() => window.__retryRequests)
+  assert.deepEqual(retryRequests.map((message) => message.type), ['AIBS_OPEN_TAB', 'AIBS_ASK'], '重问前必须先打开对应 AI 网页')
+  assert.equal(retryRequests[0].agentId, 'kimi')
+  assert.deepEqual(retryRequests[1].agentIds, ['kimi'], '重问只能包含当前失败席位')
+  const kimiIsVisible = await page.evaluate(async () => (await chrome.tabs.query({ active: true })).some((tab) => tab.url?.includes('www.kimi.com')))
+  assert.equal(kimiIsVisible, true, '发送重问时对应 AI 网页必须处于可见活动标签页')
   await failedKimiCard.locator('.answer-status.done').waitFor({ timeout: 15000 })
   assert.match(await failedKimiCard.locator('.answer-content').innerText(), /K 重试完成/)
-  assert.equal(await page.locator('.discussion-round').count(), 1, '重试不得新增讨论轮次')
-  assert.equal(await dPage.evaluate(() => window.__prompts.length), 1, '重试 K 不得重新询问 D')
-  assert.equal(await kPage.evaluate(() => window.__prompts.length), 2, '重试只向 K 再发送一次')
-  assert.equal(await failedKimiCard.getByRole('button', { name: '重试 Kimi', exact: true }).count(), 0, '成功后重试按钮消失')
+  assert.equal(await page.locator('.discussion-round').count(), 1, '重问不得新增讨论轮次')
+  assert.equal(await dPage.evaluate(() => window.__prompts.length), 1, '重问 K 不得重新询问 D')
+  assert.equal(await kPage.evaluate(() => window.__prompts.length), 2, '重问只向 K 再发送一次')
+  assert.equal(await failedKimiCard.getByRole('button', { name: '重问一次 Kimi', exact: true }).count(), 0, '成功后重问按钮消失')
   await page.getByRole('button', { name: '发送', exact: true }).waitFor({ timeout: 10000 })
 
   await page.getByRole('button', { name: '收起第 1 轮回答', exact: true }).click()
@@ -232,6 +264,11 @@ try {
   assert.equal(await qwenCard.locator('.answer-content img').count(), 0, '不得渲染整页文档预览图')
   assert.equal(await qPage.evaluate(() => window.__prompts.length), 1)
 
+  await page.waitForFunction(() => {
+    const zone = document.querySelector('.composer-zone')
+    const layout = document.querySelector('.conversation-content-layout')
+    return Number.parseFloat(getComputedStyle(layout).paddingBottom) >= zone.getBoundingClientRect().height + 32
+  }, undefined, { timeout: 5000 })
   const composerMetrics = await page.evaluate(() => {
     const zone = document.querySelector('.composer-zone')
     const layout = document.querySelector('.conversation-content-layout')

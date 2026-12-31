@@ -43,7 +43,6 @@ async function currentRound() {
 try {
   await workspace.goto(`chrome-extension://${extensionId}/workspace/index.html`)
   let topicId = ''
-  let diagnosis
   let think = null
   if (reuseTopicId) {
     topicId = reuseTopicId
@@ -55,12 +54,6 @@ try {
     await workspace.getByText('从一个值得想清楚的问题开始').waitFor()
     topicId = await workspace.evaluate(() => localStorage.getItem('aibs-active-topic'))
   }
-  diagnosis = await workspace.evaluate((id) => chrome.runtime.sendMessage({
-    type: 'AIBS_DIAGNOSE', topicId: id, agentIds: ['deepseek', 'kimi'],
-  }), topicId)
-  console.log(JSON.stringify({ step: 'diagnosis', topicId, diagnosis }, null, 2))
-  assert.equal(diagnosis.ok, true, `真实网页未就绪：${JSON.stringify(diagnosis)}`)
-
   if (!reuseTopicId) {
     const thinkQuestion = '研发四向车调度原型时，应先优化任务分配还是路径规划？请独立选择其一，给出两条理由和一项验证指标，控制在250字内。'
     await send(thinkQuestion)

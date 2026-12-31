@@ -47,6 +47,7 @@ try {
   page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()) })
   await page.goto(`chrome-extension://${extensionId}/workspace/index.html`)
   await page.getByText('从一个值得想清楚的问题开始').waitFor()
+  await page.locator('.topbar').screenshot({ path: path.join(output, 'seat-neutral-default.png') })
 
   await page.getByRole('button', { name: '席位与角色', exact: true }).click()
   assert.equal(await page.getByLabel('席位 A 的当前 AI').inputValue(), 'deepseek')
@@ -54,15 +55,18 @@ try {
   assert.equal(await page.getByLabel('席位 A 的角色').inputValue(), '')
   assert.equal(await page.getByLabel('席位 A 的昵称').inputValue(), '老弟')
   assert.equal(await page.getByLabel('席位 B 的昵称').inputValue(), '老K')
-  assert.equal(await page.getByLabel('席位 A 的辩论阵营').inputValue(), 'red')
-  assert.equal(await page.getByLabel('席位 B 的辩论阵营').inputValue(), 'blue')
+  assert.equal(await page.getByLabel('席位 A 的辩论阵营').inputValue(), '', '未设置时必须是中立')
+  assert.equal(await page.getByLabel('席位 B 的辩论阵营').inputValue(), '', '未设置时必须是中立')
+  assert.equal(await page.locator('.seat-button.selected.side-red, .seat-button.selected.side-blue').count(), 0, '中立席位不得自动分红蓝')
   assert.equal(await page.getByLabel('指定席位 A 为记录人').isChecked(), true)
+  await page.getByLabel('席位 A 的辩论阵营').selectOption('red')
+  await page.getByLabel('席位 B 的辩论阵营').selectOption('blue')
   await page.getByLabel('席位 A 的角色').fill('质疑者')
   await page.getByLabel('席位 B 的角色').fill('取证者')
   await page.getByLabel('指定席位 B 为记录人').check()
   await page.getByRole('button', { name: '保存席位设置', exact: true }).click()
-  assert.match(await page.locator('.seat-button[data-agent="deepseek"] .seat-label').innerText(), /DeepSeek[\s\S]*老弟 · 质疑者/)
-  assert.match(await page.locator('.seat-button[data-agent="kimi"] .seat-label').innerText(), /Kimi[\s\S]*老K · 取证者/)
+  assert.match(await page.locator('.seat-button[data-agent="deepseek"] .seat-label').textContent(), /DeepSeek[\s\S]*A·老弟·质疑者/)
+  assert.match(await page.locator('.seat-button[data-agent="kimi"] .seat-label').textContent(), /Kimi[\s\S]*B·老K·取证者/)
 
   await page.evaluate(() => {
     window.__seatRoleAsks = []
@@ -123,7 +127,7 @@ try {
   assert.deepEqual(swapped.seatOrder, ['google', 'kimi'])
   assert.equal(swapped.deliveries.google, undefined)
   assert.equal(swapped.rounds[0].seatCodes.deepseek, 'A')
-  assert.match(await page.locator('.seat-button[data-agent="google"] .seat-label').innerText(), /Google AI[\s\S]*老弟 · 质疑者/)
+  assert.match(await page.locator('.seat-button[data-agent="google"] .seat-label').textContent(), /Google AI[\s\S]*A·老弟·质疑者/)
 
   await page.getByLabel('向所选 AI 席位提问').fill('@A 接手后继续。')
   await page.getByRole('button', { name: '发送', exact: true }).click()

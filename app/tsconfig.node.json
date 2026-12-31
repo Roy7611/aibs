@@ -5,6 +5,10 @@
     "lib": ["ES2023"],
     "module": "ESNext",
     "types": ["node"],
+    "baseUrl": ".",
+    "paths": {
+      "*": ["./node_modules/@types/*", "./node_modules/*"]
+    },
     "skipLibCheck": true,
 
     /* Bundler mode */

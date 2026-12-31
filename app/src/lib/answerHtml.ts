@@ -1,5 +1,5 @@
 import DOMPurify from 'dompurify'
-import type { DebateSide, QuoteAnnotation } from '@/types'
+import type { DebateSide, MinutesIssue, QuoteAnnotation } from '@/types'
 
 export interface SeatTagDisplay {
   names?: Record<string, string>
@@ -162,6 +162,73 @@ function applyAnswerAnnotations(root: DocumentFragment, annotations: QuoteAnnota
     bubble.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ANNOTATION_ICONS[icon]}</svg>`
     lastHighlight.after(bubble)
     applied.add(annotation.id)
+  }
+}
+
+function createMinutesIssueBubble(issue: MinutesIssue): HTMLButtonElement {
+  const decided = issue.status === 'decided'
+  const bubble = document.createElement('button')
+  bubble.type = 'button'
+  bubble.className = `minutes-issue-bubble ${decided ? 'decided' : 'pending'}`
+  bubble.dataset.minutesIssue = issue.id
+  bubble.setAttribute('aria-label', `${decided ? '查看或修改裁决' : '裁决问题'}：${issue.title}`)
+  bubble.title = decided ? `已裁决：${issue.verdict?.note || '查看裁决'}` : `点击裁决：${issue.title}`
+  bubble.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 13-8.5 8.5a2.12 2.12 0 1 1-3-3L11 10"/><path d="m16 16 6-6"/><path d="m8 8 6-6"/><path d="m9 7 8 8"/><path d="m21 11-8-8"/></svg>'
+  return bubble
+}
+
+/** 将结构化待裁决问题锚回对照原文，气泡直接打开逐项裁决。 */
+export function applyMinutesIssueAnchors(root: DocumentFragment, issues: MinutesIssue[]) {
+  const doc = root.ownerDocument
+  const applied = new Set<string>()
+  for (const issue of issues) {
+    if (issue.annotationId) {
+      const escapedAnnotationId = CSS.escape(issue.annotationId)
+      const annotationHighlight = root.querySelector<HTMLElement>(`[data-annotation-id="${escapedAnnotationId}"]`)
+      if (annotationHighlight) {
+        root.querySelectorAll(`[data-annotation-edit="${escapedAnnotationId}"]`).forEach((node) => node.remove())
+        annotationHighlight.classList.add('minutes-issue-highlight', issue.status === 'decided' ? 'decided' : 'pending')
+        annotationHighlight.dataset.minutesIssue = issue.id
+        annotationHighlight.after(createMinutesIssueBubble(issue))
+        applied.add(issue.id)
+        continue
+      }
+    }
+    const quote = issue.sourceQuote?.trim()
+    if (!quote || applied.has(issue.id)) continue
+    const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    const textNodes: Text[] = []
+    while (walker.nextNode()) {
+      const node = walker.currentNode as Text
+      if (node.parentElement?.closest('pre, code, button, .answer-quote-highlight, .minutes-issue-highlight')) continue
+      textNodes.push(node)
+    }
+    const combined = textNodes.map((node) => node.data).join('')
+    const quoteStart = combined.indexOf(quote)
+    if (quoteStart < 0) continue
+    const quoteEnd = quoteStart + quote.length
+    let offset = 0
+    let lastHighlight: HTMLElement | null = null
+    for (const node of textNodes) {
+      const nodeStart = offset
+      const nodeEnd = nodeStart + node.data.length
+      const from = Math.max(quoteStart, nodeStart)
+      const to = Math.min(quoteEnd, nodeEnd)
+      if (from < to) {
+        const range = doc.createRange()
+        range.setStart(node, from - nodeStart)
+        range.setEnd(node, to - nodeStart)
+        const highlight = doc.createElement('mark')
+        highlight.className = `minutes-issue-highlight ${issue.status === 'decided' ? 'decided' : 'pending'}`
+        highlight.dataset.minutesIssue = issue.id
+        range.surroundContents(highlight)
+        lastHighlight = highlight
+      }
+      offset = nodeEnd
+    }
+    if (!lastHighlight) continue
+    lastHighlight.after(createMinutesIssueBubble(issue))
+    applied.add(issue.id)
   }
 }
 

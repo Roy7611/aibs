@@ -5,7 +5,15 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from '@playwright/test'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const extensionRoot = path.join(root, 'dist')
+const extensionRoot = path.join(root, 'dist-extension')
+const manifest = JSON.parse(await fs.readFile(path.join(extensionRoot, 'manifest.json'), 'utf8'))
+assert.equal(manifest.name, '__MSG_extensionName__')
+assert.equal(manifest.default_locale, 'zh_CN')
+assert.equal(manifest.manifest_version, 3)
+const zhMessages = JSON.parse(await fs.readFile(path.join(extensionRoot, '_locales/zh_CN/messages.json'), 'utf8'))
+const enMessages = JSON.parse(await fs.readFile(path.join(extensionRoot, '_locales/en/messages.json'), 'utf8'))
+assert.equal(zhMessages.extensionName.message, 'AI头脑风暴')
+assert.equal(enMessages.extensionName.message, 'AI Brain Storm')
 const output = path.join(root, 'test-results')
 const profile = path.join(output, 'chrome-profile')
 await fs.rm(profile, { recursive: true, force: true })
@@ -74,17 +82,6 @@ const context = await chromium.launchPersistentContext(profile, {
   ],
 })
 const errors = []
-async function findPageByHost(host, timeout = 10000) {
-  const started = Date.now()
-  while (Date.now() - started < timeout) {
-    const match = context.pages().find((page) => {
-      try { return new URL(page.url()).hostname === host } catch { return false }
-    })
-    if (match) return match
-    await new Promise((resolve) => setTimeout(resolve, 100))
-  }
-  return undefined
-}
 try {
   await context.route('https://chat.deepseek.com/**', (route) => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: deepseekHtml }))
   await context.route('https://www.kimi.com/**', (route) => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: kimiHtml }))
@@ -112,13 +109,14 @@ try {
   await panel.getByRole('heading', { name: '一次提问，两份独立思考' }).waitFor()
   assert.ok(await panel.locator('.brand-mark').evaluate((image) => image.complete && image.naturalWidth > 0), '侧栏新版 Logo 应正常加载')
 
-  await panel.evaluate(() => chrome.runtime.sendMessage({ type: 'AIBS_DIAGNOSE' }))
+  assert.equal(await panel.getByRole('button', { name: '连线检测', exact: true }).count(), 0, '侧栏不再提供前置连线检测')
+
   for (const [host, html] of [['chat.deepseek.com', deepseekHtml], ['www.kimi.com', kimiHtml]]) {
-    const mockPage = await findPageByHost(host)
-    assert.ok(mockPage, `没有找到 ${host} 专用标签页`)
+    const mockPage = await context.newPage()
     await mockPage.route(`https://${host}/**`, (route) => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: html }))
     await mockPage.goto(`https://${host}/`)
   }
+
   const firstPrompt = '研发四向车调度系统，请给出完整路线。'
   await panel.getByLabel('向 D、K 提问').fill(firstPrompt)
   await panel.getByRole('button', { name: '同时问 D、K' }).click()
@@ -165,21 +163,20 @@ try {
   assert.match(secondState.session.rounds[1].answers.kimi.text, /第一阶段如何验证/)
   await panel.screenshot({ path: path.join(output, 'sidepanel.png'), fullPage: true })
 
-  await panel.getByRole('button', { name: '检测网页' }).click()
-  await panel.getByText('D：网页就绪', { exact: false }).waitFor({ timeout: 15000 })
-  assert.match(await panel.locator('#notice').innerText(), /K：网页就绪/)
-
-  // Simulate stale tab IDs after a browser restart; existing user tabs must be reused.
+  // Simulate stale tab IDs after a browser restart; an actual question must
+  // recover the existing user tabs without any separate diagnosis step.
   await panel.evaluate(() => {
     return chrome.storage.local.get('aibs-session').then((data) => {
       data['aibs-session'].tabIds = { deepseek: 999999991, kimi: 999999992 }
       return chrome.storage.local.set(data)
     })
   })
-  await panel.getByRole('button', { name: '检测网页' }).click()
-  await panel.getByText('D：网页就绪', { exact: false }).waitFor({ timeout: 15000 })
+  await panel.getByLabel('向 D、K 提问').fill('旧标签页失效后继续验证。')
+  await panel.getByRole('button', { name: '同时问 D、K' }).click()
+  await panel.locator('.round').nth(2).locator('.status.done').first().waitFor({ timeout: 30000 })
+  await panel.locator('.round').nth(2).locator('.status.done').nth(1).waitFor({ timeout: 30000 })
   const reusedState = await panel.evaluate(() => chrome.runtime.sendMessage({ type: 'AIBS_GET_STATE' }))
-  assert.deepEqual(reusedState.session.tabIds, firstState.session.tabIds, '旧 ID 失效后应复用已经打开的 D/K 标签页')
+  assert.deepEqual(reusedState.session.tabIds, firstState.session.tabIds, '旧 ID 失效后，实际提问应复用已经打开的 D/K 标签页')
 
   await panel.getByRole('button', { name: '新讨论', exact: true }).click()
   await panel.locator('#empty').waitFor()
@@ -197,7 +194,7 @@ try {
     twoRoundsPersisted: true,
     tabsReusedForFollowUp: true,
     existingTabsReusedAfterRestart: true,
-    diagnosticsPassed: true,
+    sidepanelHasNoDuplicateDiagnoseButton: true,
     newSessionReset: true,
     consoleErrors: errors.length,
   }, null, 2))

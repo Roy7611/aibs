@@ -107,6 +107,7 @@ export const VERDICT_DECISION_LABELS: Record<VerdictDecision, string> = {
   reject: '否决',
   revise: '修改后采纳',
   discuss: '返回讨论',
+  custom: '我的意见',
 }
 
 export function normalizeDiscussionStage(stage?: StoredDiscussionStage): DiscussionStage {
@@ -188,6 +189,8 @@ export function resolveMentionedAgents(text: string, available: AgentId[], topic
   return mentioned.size ? available.filter((id) => mentioned.has(id)) : null
 }
 
+const SUPPLEMENT_EVENT_LABELS = { followup: '追问', explain: '解释', verify: '求证' } as const
+
 export function createRoundEventDrafts(topic: Topic, round: Round, contextVersion = 0, answerRecordedAt?: string): DiscussionEventDraft[] {
   const topicId = topic.id
   const userEvent: DiscussionEventDraft = {
@@ -226,6 +229,29 @@ export function createRoundEventDrafts(topic: Topic, round: Round, contextVersio
       status: answer.status,
     }]
   })
+  const supplementEvents = Object.entries(round.answers).flatMap(([agentId, answer]) => {
+    const id = agentId as AgentId
+    return (answer?.supplements || []).flatMap((supplement) => {
+      if (supplement.answer.status !== 'done' && supplement.answer.status !== 'error') return []
+      const label = SUPPLEMENT_EVENT_LABELS[supplement.kind]
+      return [{
+        id: `${round.id}:${id}:supplement:${supplement.id}`,
+        topicId,
+        createdAt: supplement.updatedAt,
+        actorType: 'agent' as const,
+        actorId: id,
+        seatCode: seatCodeForAgent(topic, id, round),
+        stage: normalizeDiscussionStage(round.stage),
+        kind: 'answer' as const,
+        text: `【单席${label}｜选中原文】\n${supplement.quote}\n\n【指令】\n${supplement.instruction}\n\n【补充结果】\n${supplement.answer.text || supplement.answer.error || ''}`,
+        html: supplement.answer.html || '',
+        roundId: round.id,
+        references: [`${round.id}:${id}`],
+        contextVersion,
+        status: supplement.answer.status,
+      }]
+    })
+  })
   const moderationEvents = round.moderation ? [{
     id: `${round.id}:moderation`,
     topicId,
@@ -254,11 +280,11 @@ export function createRoundEventDrafts(topic: Topic, round: Round, contextVersio
     text: formatQuotedQuestion('记录一条批注。', [{ ...annotation, stance: annotation.stance === 'quote' ? 'note' : annotation.stance }], topic),
     quotes: [annotation],
     roundId: round.id,
-    references: [`${annotation.roundId}:${annotation.agentId}`],
+    references: [annotation.supplementId ? `${annotation.roundId}:${annotation.agentId}:supplement:${annotation.supplementId}` : `${annotation.roundId}:${annotation.agentId}`],
     contextVersion,
     status: 'done' as const,
   }))
-  return [userEvent, ...answerEvents, ...annotationEvents, ...moderationEvents]
+  return [userEvent, ...answerEvents, ...supplementEvents, ...annotationEvents, ...moderationEvents]
 }
 
 function clip(text: string, maxLength: number): string {
@@ -271,7 +297,11 @@ function answerText(topic: Topic, round: Round): string {
     .filter(([, answer]) => answer?.status === 'done' && answer.text)
     .map(([id, answer]) => {
       const seatCode = seatCodeForAgent(topic, id as AgentId, round)
-      return `${formatSeatTag(seatCode, seatNickname(topic, seatCode))}：\n${answer?.text || ''}`
+      const original = `${formatSeatTag(seatCode, seatNickname(topic, seatCode))}：\n${answer?.text || ''}`
+      const supplements = (answer?.supplements || [])
+        .filter((item) => item.answer.status === 'done' && item.answer.text.trim())
+        .map((item) => `${formatSeatTag(seatCode, seatNickname(topic, seatCode))}的单席${SUPPLEMENT_EVENT_LABELS[item.kind]}：\n选中原文：${item.quote}\n${item.answer.text}`)
+      return [original, ...supplements].join('\n\n')
     })
     .join('\n\n')
 }
@@ -520,5 +550,25 @@ export function buildDebateModerationPrompt(
     `【本轮各方原文】\n${answerText(topic, round) || '暂无有效发言'}`,
     `【I 的引用批注】\n${(round.annotations || []).map((item) => formatQuotedQuestion('仅记录，不代表各方共识。', [item], topic)).join('\n\n') || '暂无'}`,
     '【记录人纪要任务】\n项目成果模板只用于确定长期成果的演进方向，不改变本纪要的结构。核对各方原文，合并上一版中仍然有效的信息，删除已解决或不再相关的内容。不要引入原文没有的新论点，不要虚构共识，不要把网页验证码、同步失败等技术故障当成观点。输出不超过 1600 字的 Markdown，严格使用以下五个二级标题：\n## 研究目标与当前问题\n保留研究目标、当前约束和本轮最值得继续的问题。\n## 用户确认与裁决\n只写 I 明确确认的事实、约束或裁决；没有就写“暂无”。AI 的建议不得写成用户已确认。\n## 各方关键立场与依据\n用 `A·老弟` / `B·老K` / `C·老豆` 等席位目录中的实际 Markdown 行内标记准确保留仍重要的不同立场、核心理由和必要原文依据。\n## 共识与核心分歧\n分别列明真正形成的共识和尚未解决的分歧；不得投票或判定胜负。\n## 下一步与所需证据\n列出仍需核实的事实、证据和下一轮最值得集中讨论的问题。凡是需要 I 作出最终决定的问题，必须单独成行并以“待裁决：”开头，便于汇入结构化待裁决问题列表；不要为了凑列表而把普通研究任务写成裁决项。某节没有内容就写“暂无”，不要添加模板化收尾。',
+  ].join('\n\n')
+}
+
+export function buildRoundComparisonPrompt(topic: Topic, round: Round): string {
+  const orderedIds = [...topicSeatOrder(topic), ...Object.keys(round.answers) as AgentId[]]
+  const answerIds = [...new Set(orderedIds)].filter((id) => round.answers[id]?.status === 'done' && round.answers[id]?.text.trim())
+  const seats = answerIds.map((id) => {
+    const code = seatCodeForAgent(topic, id, round)
+    return { code, nickname: seatNickname(topic, code), role: seatRole(topic, code) }
+  })
+  const recorderSeat = topic.recorderSeat || seatCodeForAgent(topic, recorderAgentId(topic))
+  const tableHeader = `| 比较维度 | ${seats.map((seat) => formatSeatTag(seat.code, seat.nickname)).join(' | ')} |`
+  const tableSeparator = `| --- | ${seats.map(() => '---').join(' | ')} |`
+  const exampleRow = `| 示例维度 | ${seats.map(() => '简短要点').join(' | ')} |`
+  return [
+    `你是本场圆桌会议的记录人，席位 ${formatSeatTag(recorderSeat, seatNickname(topic, recorderSeat))}。现在只制作本轮“求同存异”观点对照，不更新会议纪要，不延续上一版纪要，也不得替【I】（用户）裁决。`,
+    `【本轮参与比较的席位】\n${seats.map((seat) => `${formatSeatTag(seat.code, seat.nickname)}：席位 ${seat.code}，昵称“${seat.nickname || seat.code}”${seat.role ? `，角色“${seat.role}”` : ''}`).join('\n')}`,
+    `【本轮议题原文】\n${round.prompt}`,
+    `【本轮各方原文】\n${answerText(topic, round)}`,
+    `【求同存异任务】\n逐项核对原始回答，提炼可横向比较的维度。不得引入原文没有的观点，不得把少数意见写成共识，不得复述整段答案。只输出 Markdown，不输出 JSON，不使用代码围栏，严格使用以下四个二级标题，不加导言或结语：\n## 共识\n用 1—5 条短句列出所有参与席位都明确支持的结论；没有真正共识就写“暂无”。\n## 观点对照\n输出 4—7 行表格，第一列是比较维度，后面严格按下列席位顺序各占一列。每个单元格最多 60 字，只写该席位的核心立场、依据或方案；可用「<br>」分隔两个短要点。该席位没有涉及就写“未涉及”，禁止填入其他人的观点。单元格内不要使用未转义的竖线。\n${tableHeader}\n${tableSeparator}\n${exampleRow}\n## 核心分歧\n用 1—5 条短句列出真正影响选择的分歧，每条说明“分歧点＋各方不同选择＋尚需什么证据”；没有就写“暂无”。\n## 待裁决\n仅列出需要 I 作出最终决定的问题，每行以“- 待裁决：”开头；不要裁决，不要把普通研究任务凑成裁决项；没有就写“暂无”。`,
   ].join('\n\n')
 }

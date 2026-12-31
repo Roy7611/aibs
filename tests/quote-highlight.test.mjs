@@ -81,8 +81,8 @@ try {
     document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }))
   })
   await page.locator('.selection-toolbar').waitFor()
-  assert.equal(await page.locator('.selection-toolbar > button').count(), 5)
-  assert.deepEqual(await page.locator('.selection-toolbar > button').allInnerTexts(), ['添加到对话框', '赞同', '反对', '质疑', '批注'])
+  assert.equal(await page.locator('.selection-toolbar > button').count(), 9)
+  assert.deepEqual(await page.locator('.selection-toolbar > button').allInnerTexts(), ['添加到对话框', '开新话题', '赞同', '反对', '质疑', '批注', '追问', '解释', '求证'])
   const stanceColors = await page.locator('.selection-toolbar').evaluate((toolbar) => ({
     disagree: getComputedStyle(toolbar.querySelector('button.disagree')).color,
     challenge: getComputedStyle(toolbar.querySelector('button.challenge')).color,
@@ -247,7 +247,11 @@ try {
   const challengeAnnotation = challengeCard.locator('.answer-annotation.challenge')
   await challengeAnnotation.waitFor()
   assert.match(await challengeAnnotation.locator('header span').innerText(), /质疑/)
-  assert.equal(await challengeCard.locator('.answer-quote-bubble.challenge').getAttribute('data-icon'), 'help-circle')
+  assert.equal(await challengeCard.locator('.answer-quote-bubble.challenge').count(), 0, '质疑进入问题队列后不再显示重复的普通气泡')
+  const challengeIssueBubble = challengeCard.locator('.minutes-issue-bubble.pending')
+  await challengeIssueBubble.waitFor()
+  assert.match(await challengeIssueBubble.getAttribute('data-minutes-issue'), /^challenge-/)
+  assert.equal(await challengeCard.locator('.answer-quote-highlight.challenge.minutes-issue-highlight.pending').count(), 1)
   assert.equal(await page.locator('.discussion-round').count(), roundsBeforeChallenge, '质疑只保存记录，不得自动调用 AI')
   assert.equal(await page.locator('.composer-quote').count(), 0, '质疑默认不得自动加入输入框')
   await challengeAnnotation.screenshot({ path: path.join(output, 'annotation-challenge-yellow.png') })
