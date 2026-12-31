@@ -54,7 +54,7 @@ import {
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { appendDiscussionEvents, clearProjects, clearTopics, listAllDiscussionEvents, listCustomTemplates, listDiscussionEvents, listProjects, listTopics, putCustomTemplate, putProject, putTopic, removeCustomTemplate, removeDiscussionEvent, removeProject as removeProjectRecord, removeRoundEvents, removeTopic, syncRoundEvents } from '@/lib/db'
 import { sortProjects } from '@/lib/projects'
-import { fileToPayload, isExtension, sendExtensionMessage } from '@/lib/extension'
+import { fileToPayload, isExtension, sendExtensionMessage, subscribeExtensionMessages } from '@/lib/extension'
 import { loadWebProviderConfigs, markdownToHtml, requestWebAnswer, runWebDiscussion, saveWebProviderConfigs, type WebProviderConfig, type WebProviderConfigs } from '@/lib/webAI'
 import { buildContextPackets, buildDebateModerationPrompt, buildRoundComparisonPrompt, createRoundEventDrafts, formatQuotedQuestion, normalizeDiscussionEvents, normalizeDiscussionStage, QUOTE_STANCE_LABELS, recorderAgentId, resolveMentionedAgents, seatCodeAt, seatCodeForAgent, seatNickname, seatRole, seatSide, snapshotSeatCodes, snapshotSeatNicknames, snapshotSeatSides, VERDICT_DECISION_LABELS } from '@/lib/discussion'
 import { sanitizeAnswerHtml, applyMinutesIssueAnchors, type SeatTagDisplay } from '@/lib/answerHtml'
@@ -852,8 +852,7 @@ export default function App() {
         setNotice(error instanceof Error ? error.message : '网页回答已读到，但保存失败，请重试。')
       })
     }
-    chrome.runtime.onMessage.addListener(listener)
-    return () => chrome.runtime.onMessage.removeListener(listener)
+    return subscribeExtensionMessages(listener)
   }, [activeTopicId, commitTopic])
 
   function openTopicMinutes() {

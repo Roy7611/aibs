@@ -2,16 +2,25 @@
   "name": "aibs-extension",
   "version": "0.4.1",
   "private": true,
-  "description": "AI头脑风暴：本地优先的浏览器插件工作台，并提供 Windows 桌面启动入口。",
+  "description": "AI头脑风暴：共享工作台与浏览器插件、Electron、Tauri 三端源码。",
   "scripts": {
-    "dev": "npm --prefix extension-app run dev --",
+    "dev": "npm --prefix shared/workbench run dev --",
     "build": "npm run build:extension",
-    "build:extension": "npm --prefix extension-app run build && node scripts/build-extension.mjs",
-    "package:extension": "npm run build:extension && node scripts/package-extension.mjs",
-    "preview": "npm --prefix extension-app run preview --",
-    "check": "node --check scripts/build-extension.mjs && node --check scripts/package-extension.mjs && node --check background.js && node --check content.js && node --check sidepanel.js && npm --prefix extension-app run build",
+    "build:ui": "npm --prefix shared/workbench run build",
+    "build:extension": "npm run build:ui && node browser-extension/scripts/build-extension.mjs",
+    "package:extension": "npm run build:extension && node browser-extension/scripts/package-extension.mjs",
+    "preview": "npm --prefix shared/workbench run preview --",
+    "check": "node --check browser-extension/scripts/build-extension.mjs && node --check browser-extension/scripts/package-extension.mjs && node --check shared/runtime/background.js && node --check shared/runtime/content.js && node --check browser-extension/sidepanel.js && npm run build:ui",
     "test": "npm run test:extension",
-    "test:extension": "npm run build:extension && node tests/extension.test.mjs && node tests/no-precheck.test.mjs"
+    "test:extension": "npm run build:extension && node browser-extension/tests/extension.test.mjs && node browser-extension/tests/no-precheck.test.mjs",
+    "dev:electron": "npm --prefix desktop-electron run dev",
+    "build:electron": "npm --prefix desktop-electron run build",
+    "start:electron": "npm --prefix desktop-electron run start",
+    "test:electron": "npm --prefix desktop-electron test",
+    "test:electron:integration": "npm run build:electron && npm --prefix desktop-electron run test:integration",
+    "dev:tauri": "npm --prefix desktop-tauri run dev",
+    "build:tauri": "npm --prefix desktop-tauri run build",
+    "test:tauri": "npm --prefix desktop-tauri test"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.0"

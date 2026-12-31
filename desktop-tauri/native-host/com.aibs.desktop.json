@@ -1,0 +1,9 @@
+{
+  "name": "com.aibs.desktop",
+  "description": "AI头脑风暴桌面宿主连接",
+  "path": "C:\\Program Files\\AIBS\\aibs-native-host.exe",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://YOUR_EXTENSION_ID/"
+  ]
+}
