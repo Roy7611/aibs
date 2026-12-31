@@ -70,7 +70,7 @@ try {
 
   // Deliberately do not call AIBS_GET_STATE first: AIBS_ASK must recover the stale lock itself.
   const started = await page.evaluate(async ({ id, prompt }) => chrome.runtime.sendMessage({
-    type: 'AIBS_ASK', topicId: id, prompt, agentIds: ['deepseek'], mentionSource: '@D 只问 D',
+    type: 'AIBS_ASK', topicId: id, prompt, agentIds: ['deepseek'], mentionSource: '@A 只问席位 A',
   }), { id: topicId, prompt: nextPrompt })
   assert.equal(started.ok, true)
   assert.equal(started.started, true)

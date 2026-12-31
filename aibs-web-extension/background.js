@@ -1,6 +1,6 @@
 const SITES = {
   deepseek: { id: 'deepseek', name: 'D', model: 'DeepSeek', url: 'https://chat.deepseek.com/', hosts: ['chat.deepseek.com'], patterns: ['https://chat.deepseek.com/*'] },
-  kimi: { id: 'kimi', name: 'K', model: 'Kimi', url: 'https://www.kimi.com/', hosts: ['www.kimi.com', 'kimi.moonshot.cn'], patterns: ['https://www.kimi.com/*', 'https://kimi.moonshot.cn/*'] },
+  kimi: { id: 'kimi', name: 'K', model: 'Kimi', url: 'https://www.kimi.com/', hosts: ['www.kimi.com', 'kimi.com', 'kimi.moonshot.cn'], patterns: ['https://www.kimi.com/*', 'https://kimi.com/*', 'https://kimi.moonshot.cn/*'] },
   doubao: { id: 'doubao', name: 'DB', model: '豆包', url: 'https://www.doubao.com/chat/', hosts: ['www.doubao.com', 'doubao.com'], patterns: ['https://www.doubao.com/*', 'https://doubao.com/*'] },
   qwen: { id: 'qwen', name: 'Q', model: '通义千问', url: 'https://www.qianwen.com/chat', hosts: ['www.qianwen.com', 'qianwen.com'], patterns: ['https://www.qianwen.com/chat*', 'https://qianwen.com/chat*'], path: '/chat', pathPrefix: true },
   yuanbao: { id: 'yuanbao', name: 'Y', model: '腾讯元宝', url: 'https://yuanbao.tencent.com/', hosts: ['yuanbao.tencent.com'], patterns: ['https://yuanbao.tencent.com/*'] },
@@ -13,38 +13,72 @@ const DEFAULT_AGENTS = ['deepseek', 'kimi']
 const STORAGE_KEY = 'aibs-session'
 const WORKSPACES_KEY = 'aibs-workspaces'
 const liveRoundIds = new Set()
+const liveRoundSessions = new Map()
+const manualCaptures = new Map()
 const recoveringRoundIds = new Set()
 const roundControls = new Map()
 const tabActivationQueues = new Map()
+const tabPreparationQueues = new Map()
+const agentContextQueues = new Map()
 const sessionMutationQueues = new Map()
+const tabNetworkErrors = new Map()
 const emptyAnswer = () => ({ status: 'idle', text: '', html: '', error: '', url: '', phase: 'connecting' })
 const newSession = () => ({ id: `session-${Date.now()}`, tabIds: {}, rounds: [], activeRound: null })
 
-function resolveMentionedAgents(text, available) {
+function errorWithCode(message, code) {
+  return Object.assign(new Error(message), { code })
+}
+
+function networkFailure(tabId) {
+  const failure = tabNetworkErrors.get(tabId)
+  if (!failure) return null
+  return errorWithCode('当前网络无法打开这个 AI 网页，请检查网络连接后重试。', 'network_unreachable')
+}
+
+if (chrome.webNavigation?.onErrorOccurred) {
+  chrome.webNavigation.onBeforeNavigate.addListener((details) => {
+    if (details.frameId === 0) tabNetworkErrors.delete(details.tabId)
+  })
+  chrome.webNavigation.onErrorOccurred.addListener((details) => {
+    if (details.frameId !== 0 || !details.error || /ABORTED/i.test(details.error)) return
+    tabNetworkErrors.set(details.tabId, { url: details.url, error: details.error, at: Date.now() })
+  })
+}
+
+function resolveMentionedAgents(text, available, seatCodes = {}) {
   const source = String(text || '').trimStart()
-  // Only leading or trailing standalone mentions route a message. A mention
-  // inside a sentence refers to a viewpoint and must not exclude other seats.
+  // 工作台按当前话题的固定席位完成路由；后台使用同一份席位快照复核，
+  // 不再从 D/K/G 等旧模型代号或昵称猜测用户想叫谁。
   if (/@All(?=\s|$|[，。！？；：,.!?;:])/i.test(source)) return available
   const aliases = {
-    d: 'deepseek', deepseek: 'deepseek',
-    k: 'kimi', kimi: 'kimi',
-    db: 'doubao', '豆包': 'doubao', doubao: 'doubao',
-    q: 'qwen', '千问': 'qwen', '通义千问': 'qwen', qwen: 'qwen',
-    y: 'yuanbao', '元宝': 'yuanbao', '腾讯元宝': 'yuanbao', yuanbao: 'yuanbao',
-    gpt: 'chatgpt', chatgpt: 'chatgpt', cl: 'claude', claude: 'claude',
-    g: 'google', 'google ai': 'google', google: 'google',
-    ge: 'gemini', gemini: 'gemini',
+    deepseek: 'deepseek', kimi: 'kimi', doubao: 'doubao', '豆包': 'doubao',
+    qwen: 'qwen', '千问': 'qwen', '通义千问': 'qwen',
+    yuanbao: 'yuanbao', '元宝': 'yuanbao', '腾讯元宝': 'yuanbao',
+    chatgpt: 'chatgpt', claude: 'claude', google: 'google', 'google ai': 'google', gemini: 'gemini',
   }
-  const mentioned = new Set()
-  const mentionSource = '@(Google AI|DeepSeek|ChatGPT|Claude|Doubao|Qwen|Yuanbao|Kimi|Gemini|通义千问|腾讯元宝|豆包|千问|元宝|Google|GPT|CL|DB|GE|D|K|Q|Y|G)(?=\\s|$|[，。！？；：,.!?;:])'
+  const seatAliases = {}
+  available.forEach((id, index) => {
+    const code = String(seatCodes[id] || 'ABCDEFGHJKLMNOPQRSTUVWXYZ'[index] || `S${index + 1}`).toLowerCase()
+    aliases[code] = id
+    seatAliases[code] = id
+  })
+  const escapeToken = (token) => token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const tokens = Object.keys(aliases).sort((a, b) => b.length - a.length).map(escapeToken).join('|')
+  const seatTokens = Object.keys(seatAliases).sort((a, b) => b.length - a.length).map(escapeToken).join('|')
+  const nicknameSuffix = '(?:\\s*·\\s*[^\\s@`，。！？；：,.!?;:]+)?'
+  const atMention = `@(${tokens})${nicknameSuffix}`
+  const taggedSeat = seatTokens ? `\`(${seatTokens})${nicknameSuffix}\`` : '(?!)'
+  const mentionSource = `(?:${atMention}|${taggedSeat})(?=\\s|$|[，。！？；：,.!?;:])`
   const leadingPattern = new RegExp(`^${mentionSource}`, 'i')
+  const mentioned = new Set()
   const addMention = (match) => {
-    const agentId = aliases[match[1].toLowerCase()]
-    if (agentId) mentioned.add(agentId)
+    const token = match[1] || match[2]
+    const agentId = aliases[token?.toLowerCase()]
+    if (agentId && available.includes(agentId)) mentioned.add(agentId)
   }
 
   let rest = source
-  while (rest.startsWith('@')) {
+  while (rest.startsWith('@') || rest.startsWith('`')) {
     const match = rest.match(leadingPattern)
     if (!match) break
     addMention(match)
@@ -185,16 +219,23 @@ chrome.action.onClicked.addListener(() => {
 async function waitTabLoaded(tabId, timeout = 30000) {
   const started = Date.now()
   while (Date.now() - started < timeout) {
+    const failure = networkFailure(tabId)
+    if (failure) throw failure
     const tab = await chrome.tabs.get(tabId)
-    if (tab.status === 'complete') return tab
+    if (tab.status === 'complete') {
+      tabNetworkErrors.delete(tabId)
+      return tab
+    }
     await new Promise((resolve) => setTimeout(resolve, 300))
   }
-  throw new Error('网页加载超时，请检查网络。')
+  throw errorWithCode('网页加载超时，当前网络无法打开或网页响应过慢。', 'network_unreachable')
 }
 
 async function pingTab(tabId, timeout = 25000) {
   const started = Date.now()
   while (Date.now() - started < timeout) {
+    const failure = networkFailure(tabId)
+    if (failure) throw failure
     try {
       const result = await chrome.tabs.sendMessage(tabId, { type: 'AIBS_PING' })
       if (result?.ok) return result
@@ -203,13 +244,15 @@ async function pingTab(tabId, timeout = 25000) {
     }
     await new Promise((resolve) => setTimeout(resolve, 400))
   }
-  throw new Error('网页适配器尚未就绪，请刷新对应网页后重试。')
+  throw errorWithCode('网页适配器尚未就绪，请刷新对应网页后重试。', 'adapter_error')
 }
 
 async function prepareTab(tabId) {
   await waitTabLoaded(tabId)
   try {
-    await pingTab(tabId)
+    // After an extension reload the old content script is orphaned. Fail fast
+    // and reinject instead of spending the whole diagnosis budget on ping.
+    await pingTab(tabId, 2500)
   } catch {
     await chrome.scripting.executeScript({
       target: { tabId },
@@ -283,13 +326,72 @@ function matchesSiteUrl(site, url) {
   }
 }
 
-async function ensureTab(session, agentId, topicId = 'default') {
+function isConversationUrl(agentId, url) {
   const site = SITES[agentId]
-  const storedTabId = session.tabIds[agentId]
+  if (!site || !matchesSiteUrl(site, url)) return false
+  try {
+    const path = new URL(url).pathname
+    if (agentId === 'deepseek') return /^\/a\/chat\/s\/[^/]+/.test(path) || /^\/chat\/(?:s\/)?[^/]+/.test(path)
+    if (agentId === 'chatgpt') return /\/c\/[^/]+/.test(path)
+    if (agentId === 'gemini') return /^\/app\/[^/]+/.test(path)
+    if (agentId === 'google') return false
+    return /\/chat\/(?:s\/)?[^/]+/.test(path)
+  } catch {
+    return false
+  }
+}
+
+function storedConversationUrl(session, agentId) {
+  const activeUrl = String(session.activeRound?.answers?.[agentId]?.url || '')
+  if (isConversationUrl(agentId, activeUrl)) return activeUrl
+  const rounds = session.rounds || []
+  for (let index = rounds.length - 1; index >= 0; index -= 1) {
+    const url = String(rounds[index].answers?.[agentId]?.url || '')
+    if (isConversationUrl(agentId, url)) return url
+  }
+  return ''
+}
+
+function isRecoverableRegionRedirect(agentId, url) {
+  if (agentId !== 'claude') return false
+  try {
+    const parsed = new URL(url)
+    return parsed.hostname === 'claude.com' && /app-unavailable-in-region/i.test(parsed.pathname)
+  } catch {
+    return false
+  }
+}
+
+async function rememberSessionTab(session, agentId, tabId, topicId) {
+  session.tabIds[agentId] = tabId
+  await mutateSession(topicId, (latest) => {
+    latest.tabIds[agentId] = tabId
+  })
+}
+
+async function ensureTabExclusive(session, agentId, topicId = 'default') {
+  const site = SITES[agentId]
+  const conversationUrl = storedConversationUrl(session, agentId)
+  const storedTabId = session.tabIds[agentId] || (await getSession(topicId)).tabIds?.[agentId]
   if (storedTabId) {
+    session.tabIds[agentId] = storedTabId
     try {
       const tab = await chrome.tabs.get(storedTabId)
-      if (matchesSiteUrl(site, tab.url)) return prepareTabWithActivationFallback(storedTabId)
+      if (matchesSiteUrl(site, tab.url)) {
+        // A blank/home tab left from a previous run returns to the exact saved
+        // conversation. A different conversation explicitly opened by the user
+        // is respected and will become the latest URL after the next answer.
+        if (conversationUrl && !isConversationUrl(agentId, tab.url) && tab.url !== conversationUrl) {
+          await chrome.tabs.update(storedTabId, { url: conversationUrl })
+        }
+        return prepareTabWithActivationFallback(storedTabId)
+      }
+      if (isRecoverableRegionRedirect(agentId, tab.url)) {
+        // Reuse the same tab after the user switches to a supported proxy.
+        // A provider-side region redirect must not look like a deleted tab.
+        await chrome.tabs.update(storedTabId, { url: conversationUrl || site.url })
+        return prepareTabWithActivationFallback(storedTabId)
+      }
     } catch {
       delete session.tabIds[agentId]
     }
@@ -302,24 +404,221 @@ async function ensureTab(session, agentId, topicId = 'default') {
     existingTabs.sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0))
     if (existingTabs[0]?.id) {
       const tabId = existingTabs[0].id
-      session.tabIds[agentId] = tabId
-      await saveSession(session, topicId)
+      await rememberSessionTab(session, agentId, tabId, topicId)
       return prepareTabWithActivationFallback(tabId)
     }
   }
 
-  const tab = await chrome.tabs.create({ url: site.url, active: false })
-  session.tabIds[agentId] = tab.id
-  await saveSession(session, topicId)
+  const tab = await chrome.tabs.create({ url: conversationUrl || site.url, active: false })
+  await rememberSessionTab(session, agentId, tab.id, topicId)
   await prepareTabWithActivationFallback(tab.id)
   return tab.id
 }
 
-async function openAgentTab(session, agentId, topicId = 'default') {
+function ensureTab(session, agentId, topicId = 'default') {
+  const key = `${topicId}:${agentId}`
+  const previous = tabPreparationQueues.get(key) || Promise.resolve()
+  const task = previous.catch(() => {}).then(() => ensureTabExclusive(session, agentId, topicId))
+  tabPreparationQueues.set(key, task)
+  void task.finally(() => {
+    if (tabPreparationQueues.get(key) === task) tabPreparationQueues.delete(key)
+  }).catch(() => {})
+  return task
+}
+
+async function prepareAgentContextExclusive(tabId, agentId, projectName = '', conversationTitle = '') {
+  const supportsProjects = ['kimi', 'chatgpt', 'claude'].includes(agentId)
+  if (supportsProjects && projectName) {
+    const project = await chrome.tabs.sendMessage(tabId, { type: 'AIBS_ENSURE_PROJECT', projectName })
+    if (!project?.ok) throw errorWithCode(project?.error || `${SITES[agentId].model} 项目归属未能确认。`, project?.code || 'project_sync_failed')
+  }
+  let tab = await chrome.tabs.get(tabId)
+  let titleFallback = false
+  if (conversationTitle && !isConversationUrl(agentId, tab.url)) {
+    const restored = await chrome.tabs.sendMessage(tabId, { type: 'AIBS_OPEN_CONVERSATION', conversationTitle, projectName })
+    if (!restored?.ok) throw errorWithCode(restored?.error || '未能打开同名对话。', 'conversation_restore_failed')
+    titleFallback = Boolean(restored.restored)
+    if (titleFallback && supportsProjects && projectName) {
+      const project = await chrome.tabs.sendMessage(tabId, { type: 'AIBS_ENSURE_PROJECT', projectName })
+      if (!project?.ok) throw errorWithCode(project?.error || `${SITES[agentId].model} 同名对话的项目归属未能确认。`, project?.code || 'project_sync_failed')
+    }
+    tab = await chrome.tabs.get(tabId)
+  }
+  return { conversationRestored: isConversationUrl(agentId, tab.url), titleFallback, url: tab.url || '' }
+}
+
+function prepareAgentContext(tabId, agentId, projectName = '', conversationTitle = '') {
+  // Project creation is provider-wide, not tab-wide. Serialize preparation for
+  // the same provider so two topics cannot both observe a missing project and
+  // create duplicates before either sidebar has refreshed.
+  const previous = agentContextQueues.get(agentId) || Promise.resolve()
+  const task = previous.catch(() => {}).then(() => prepareAgentContextExclusive(tabId, agentId, projectName, conversationTitle))
+  agentContextQueues.set(agentId, task)
+  void task.finally(() => {
+    if (agentContextQueues.get(agentId) === task) agentContextQueues.delete(agentId)
+  }).catch(() => {})
+  return task
+}
+
+async function openAgentTab(session, agentId, topicId = 'default', projectName = '', conversationTitle = '') {
   const tabId = await ensureTab(session, agentId, topicId)
   const tab = await chrome.tabs.update(tabId, { active: true })
   if (tab.windowId) await chrome.windows.update(tab.windowId, { focused: true })
-  return { ok: true, tabId }
+  const context = await prepareAgentContext(tabId, agentId, projectName, conversationTitle)
+  return { ok: true, tabId, ...context }
+}
+
+function manualCaptureKey(capture) {
+  return `${capture.topicId}:${capture.roundId}:${capture.agentId}`
+}
+
+function notifyManualCapture(capture, type, answer = null, error = '') {
+  void chrome.runtime.sendMessage({
+    type,
+    topicId: capture.topicId,
+    roundId: capture.roundId,
+    clientRoundId: capture.clientRoundId,
+    agentId: capture.agentId,
+    answer,
+    error,
+  }).catch(() => {})
+}
+
+function findManualCaptureRound(session, payload) {
+  const rounds = session.activeRound ? [session.activeRound, ...session.rounds] : session.rounds
+  return rounds.find((round) => round.id === payload.roundId)
+    || rounds.find((round) => payload.createdAt && round.createdAt === payload.createdAt && round.prompt === String(payload.prompt || ''))
+}
+
+async function commitManualCapture(capture) {
+  const liveSession = liveRoundSessions.get(capture.roundId)
+  let previous = liveSession?.activeRound?.answers?.[capture.agentId]
+  const latestStored = await getSession(capture.topicId)
+  const storedRound = latestStored.activeRound?.id === capture.roundId
+    ? latestStored.activeRound
+    : latestStored.rounds.find((round) => round.id === capture.roundId)
+  previous ||= storedRound?.answers?.[capture.agentId]
+  if (!previous && !storedRound) throw new Error('原讨论轮次已删除，无法写回网页回答。')
+
+  const answer = {
+    ...(previous || {}),
+    status: 'done',
+    text: capture.candidate,
+    html: capture.candidateHtml,
+    error: '',
+    url: capture.candidateUrl,
+    capturedFromWeb: true,
+    capturedAt: new Date().toISOString(),
+  }
+  delete answer.phase
+
+  // Keep the in-memory round used by the active discussion in sync. Otherwise
+  // another seat finishing later could overwrite this manual recovery.
+  if (liveSession?.activeRound?.id === capture.roundId) {
+    liveSession.activeRound.answers[capture.agentId] = answer
+  }
+  let updated = false
+  await mutateSession(capture.topicId, (session) => {
+    const round = session.activeRound?.id === capture.roundId
+      ? session.activeRound
+      : session.rounds.find((item) => item.id === capture.roundId)
+    if (!round) return false
+    round.answers[capture.agentId] = answer
+    updated = true
+    return true
+  })
+  if (!updated) throw new Error('原讨论轮次已删除，无法写回网页回答。')
+  return answer
+}
+
+async function watchManualCapture(capture) {
+  const key = manualCaptureKey(capture)
+  while (!capture.stop && Date.now() - capture.startedAt < 600000) {
+    try {
+      const latest = await readLatestWithInjection(capture.tabId)
+      const text = String(latest?.text || '').trim()
+      const responseCount = Number(latest?.responseCount) || 0
+      const hasNewResponse = responseCount > capture.baselineCount
+      const canRecoverExisting = capture.recoverExisting && responseCount === capture.baselineCount && text === capture.baselineText
+      if (latest?.ok && text && (hasNewResponse || canRecoverExisting)) {
+        if (text !== capture.candidate) {
+          capture.candidate = text
+          capture.candidateHtml = latest.html || ''
+          capture.candidateUrl = latest.url || ''
+          capture.unchangedAt = Date.now()
+        }
+        if (!latest.generating && Date.now() - capture.unchangedAt > 3000) {
+          const answer = await commitManualCapture(capture)
+          if (manualCaptures.get(key) === capture) manualCaptures.delete(key)
+          notifyManualCapture(capture, 'AIBS_MANUAL_CAPTURED', answer)
+          return
+        }
+      }
+    } catch (error) {
+      if (error?.message?.includes('原讨论轮次已删除')) {
+        manualCaptures.delete(key)
+        notifyManualCapture(capture, 'AIBS_MANUAL_CAPTURE_FAILED', null, error.message)
+        return
+      }
+      // Navigation and a temporarily unavailable content script are retried
+      // against the same bound tab without sending another question.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 900))
+  }
+  if (manualCaptures.get(key) === capture) {
+    manualCaptures.delete(key)
+    if (!capture.stop) notifyManualCapture(capture, 'AIBS_MANUAL_CAPTURE_FAILED', null, '等待网页回答已超过 10 分钟；可以继续对话后再次点击“再看一次”。')
+  }
+}
+
+async function startManualCapture(payload) {
+  const topicId = String(payload.topicId || 'default')
+  const agentId = String(payload.agentId || '')
+  if (!SITES[agentId]) throw new Error('未找到这个席位对应的 AI 网页。')
+  const session = await getSession(topicId)
+  const round = findManualCaptureRound(session, payload)
+  if (!round) throw new Error('未找到需要补答的原讨论轮次。')
+
+  const tabId = await ensureTab(session, agentId, topicId)
+  const activeTab = await chrome.tabs.update(tabId, { active: true })
+  if (activeTab.windowId) await chrome.windows.update(activeTab.windowId, { focused: true })
+  await prepareAgentContext(
+    tabId,
+    agentId,
+    String(payload.projectName || '').trim().slice(0, 120),
+    String(payload.conversationTitle || '').trim().slice(0, 160),
+  )
+  const baseline = await readLatestWithInjection(tabId)
+  if (!baseline?.ok) throw new Error(baseline?.error || '当前网页无法读取，请刷新后重试。')
+  const baselineText = String(baseline.text || '').trim()
+  const previousText = String(round.answers?.[agentId]?.text || '').trim()
+  const recoverExisting = Boolean(
+    previousText.length >= 80 && baselineText && !baseline.generating
+    && baselineText.startsWith(previousText.slice(0, Math.min(previousText.length, 240))),
+  )
+  const capture = {
+    topicId,
+    roundId: round.id,
+    clientRoundId: String(payload.clientRoundId || round.id),
+    agentId,
+    tabId,
+    baselineCount: Number(baseline.responseCount) || 0,
+    baselineText,
+    recoverExisting,
+    candidate: '',
+    candidateHtml: '',
+    candidateUrl: '',
+    unchangedAt: 0,
+    startedAt: Date.now(),
+    stop: false,
+  }
+  const key = manualCaptureKey(capture)
+  const previous = manualCaptures.get(key)
+  if (previous) previous.stop = true
+  manualCaptures.set(key, capture)
+
+  void watchManualCapture(capture)
+  return { ok: true, started: true, tabId, recoveringExisting: recoverExisting }
 }
 
 async function pollAgentResult(tabId, baselineText, onProgress, control) {
@@ -380,15 +679,16 @@ async function runAgentWithRecovery(tabId, payload, onProgress) {
   }
 }
 
-async function runDiscussion(prompt, agentIds = DEFAULT_AGENTS, attachments = [], topicId = 'default', mentionSource = prompt, promptByAgent = {}) {
+async function runDiscussion(prompt, agentIds = DEFAULT_AGENTS, attachments = [], topicId = 'default', mentionSource = prompt, promptByAgent = {}, seatCodes = {}, projectName = '') {
   if (!prompt) throw new Error('请先写下要讨论的问题。')
   const requestedAgents = [...new Set(agentIds)].filter((agentId) => SITES[agentId])
-  const selectedAgents = resolveMentionedAgents(mentionSource, requestedAgents) || requestedAgents
+  const selectedAgents = resolveMentionedAgents(mentionSource, requestedAgents, seatCodes) || requestedAgents
   if (!selectedAgents.length) throw new Error('请至少选择一个 AI 席位。')
   const session = await recoverOrphanRound(topicId)
   if (session.activeRound) throw new Error('当前话题的席位正在回答，请等本轮结束后再发送。')
-  const requestId = `round-${Date.now()}`
+  const requestId = `round-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   liveRoundIds.add(requestId)
+  liveRoundSessions.set(requestId, session)
   session.activeRound = {
     id: requestId,
     prompt,
@@ -402,6 +702,14 @@ async function runDiscussion(prompt, agentIds = DEFAULT_AGENTS, attachments = []
     try {
       const tabId = await ensureTab(session, agentId, topicId)
       await pingTab(tabId)
+      if (['kimi', 'chatgpt', 'claude'].includes(agentId) && projectName) {
+        try {
+          await prepareAgentContext(tabId, agentId, projectName)
+        } catch (error) {
+          const message = error instanceof Error ? error.message : `${SITES[agentId].model} 项目归属未能确认。`
+          throw errorWithCode(message.includes('已停止发送') ? message : `${message}，已停止发送。`, error?.code || 'project_sync_failed')
+        }
+      }
       if (session.activeRound?.id !== requestId) return { agentId, ok: false }
       session.activeRound.answers[agentId].status = 'running'
       session.activeRound.answers[agentId].phase = 'thinking'
@@ -448,8 +756,10 @@ async function runDiscussion(prompt, agentIds = DEFAULT_AGENTS, attachments = []
     session.rounds.push(finished)
     session.activeRound = null
     liveRoundIds.delete(requestId)
+    liveRoundSessions.delete(requestId)
   }).catch(() => {
     liveRoundIds.delete(requestId)
+    liveRoundSessions.delete(requestId)
   })
   return { ok: true, started: true, roundId: requestId }
 }
@@ -472,6 +782,7 @@ async function cancelDiscussion(topicId, agentId = '') {
     session.rounds.push(activeRound)
     session.activeRound = null
     liveRoundIds.delete(activeRound.id)
+    liveRoundSessions.delete(activeRound.id)
   }
   await saveSession(session, topicId)
   return { ok: true, round: finished ? activeRound : null }
@@ -493,6 +804,7 @@ async function deleteDiscussionRound(topicId, roundId, prompt = '', createdAt = 
         if (control) control.stop = true
       }
       liveRoundIds.delete(session.activeRound.id)
+      liveRoundSessions.delete(session.activeRound.id)
       session.activeRound = null
     }
     return true
@@ -527,14 +839,41 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       topicId,
       String(message.mentionSource || message.prompt || ''),
       Object.fromEntries(Object.entries(message.promptByAgent || {}).map(([agentId, prompt]) => [agentId, String(prompt || '').trim().slice(0, 60000)])),
+      Object.fromEntries(Object.entries(message.seatCodes || {}).map(([agentId, code]) => [agentId, String(code || '')])),
+      String(message.projectName || '').trim().slice(0, 120),
     ),
     AIBS_SYNTHESIZE: async () => runDiscussion(
       String(message.prompt || '').trim().slice(0, 60000),
       [String(message.chairmanId || '')],
       [],
       topicId,
+      String(message.prompt || ''),
+      {},
+      {},
+      String(message.projectName || '').trim().slice(0, 120),
     ),
-    AIBS_OPEN_TAB: async () => openAgentTab(await getSession(topicId), message.agentId, topicId),
+    AIBS_OPEN_TAB: async () => openAgentTab(
+      await getSession(topicId),
+      message.agentId,
+      topicId,
+      String(message.projectName || '').trim().slice(0, 120),
+      String(message.conversationTitle || '').trim().slice(0, 160),
+    ),
+    AIBS_DIAGNOSE: async () => {
+      const session = await getSession(topicId)
+      const agentIds = Array.isArray(message.agentIds) ? message.agentIds.filter((id) => SITES[id]) : DEFAULT_AGENTS
+      const results = await Promise.all(agentIds.map(async (agentId) => {
+        try {
+          const tabId = await ensureTab(session, agentId, topicId)
+          const result = await chrome.tabs.sendMessage(tabId, { type: 'AIBS_DIAGNOSE' })
+          return { agentId, ...result }
+        } catch (error) {
+          return { agentId, ok: false, error: error instanceof Error ? error.message : '检测失败。' }
+        }
+      }))
+      return { ok: results.every((result) => result.ok), results }
+    },
+    AIBS_START_MANUAL_CAPTURE: async () => startManualCapture({ ...message, topicId }),
     AIBS_NEW: async () => {
       const previous = await getSession(topicId)
       if (previous.activeRound) throw new Error('请等本轮回答结束后再新建讨论。')
@@ -554,20 +893,6 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       }))
       await saveSession(session, topicId)
       return { ok: true, session }
-    },
-    AIBS_DIAGNOSE: async () => {
-      const session = await getSession(topicId)
-      const agentIds = Array.isArray(message.agentIds) ? message.agentIds.filter((id) => SITES[id]) : DEFAULT_AGENTS
-      const results = await Promise.all(agentIds.map(async (agentId) => {
-        try {
-          const tabId = await ensureTab(session, agentId, topicId)
-          const result = await chrome.tabs.sendMessage(tabId, { type: 'AIBS_DIAGNOSE' })
-          return { agentId, ...result }
-        } catch (error) {
-          return { agentId, ok: false, error: error instanceof Error ? error.message : '检测失败。' }
-        }
-      }))
-      return { ok: results.every((result) => result.ok), results }
     },
   }
 

@@ -1,6 +1,6 @@
 const AGENTS = {
-  deepseek: { name: 'D', model: 'DeepSeek' },
-  kimi: { name: 'K', model: 'Kimi' },
+  deepseek: { name: 'A', model: 'DeepSeek' },
+  kimi: { name: 'B', model: 'Kimi' },
 }
 const promptInput = document.querySelector('#prompt')
 const askButton = document.querySelector('#ask')
@@ -183,19 +183,6 @@ document.querySelector('#new-session').addEventListener('click', async () => {
   showNotice()
   const result = await message('AIBS_NEW')
   if (!result?.ok) showNotice(result?.error || '新建讨论失败。')
-  await refresh()
-})
-document.querySelector('#diagnose').addEventListener('click', async () => {
-  showNotice('正在检测两个网页…')
-  const result = await message('AIBS_DIAGNOSE')
-  if (!result?.results) {
-    showNotice(result?.error || '检测失败。')
-    return
-  }
-  showNotice(result.results.map((item) => {
-    const name = AGENTS[item.agentId].name
-    return item.ok ? `${name}：网页就绪` : `${name}：${item.error || '请登录并打开对话页'}`
-  }).join('\n'))
   await refresh()
 })
 chrome.storage.onChanged.addListener((changes, area) => {

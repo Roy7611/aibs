@@ -5,19 +5,23 @@ import {
   ArchiveRestore,
   ArrowDown,
   ArrowUp,
+  BookOpenText,
   Check,
   ChevronDown,
   ChevronRight,
   ChevronUp,
   Copy,
+  CornerUpLeft,
   Download,
   ExternalLink,
   FileText,
   Folder,
   FolderOpen,
   Gavel,
+  GitBranch,
   HardDrive,
   ListTree,
+  LayoutTemplate,
   ListFilter,
   LoaderCircle,
   LocateFixed,
@@ -36,6 +40,7 @@ import {
   Pin,
   PinOff,
   Plus,
+  Puzzle,
   RotateCcw,
   Scale,
   Send,
@@ -43,19 +48,33 @@ import {
   Square,
   SquarePen,
   Sun,
-  ThumbsDown,
-  ThumbsUp,
   Trash2,
+  UsersRound,
   X,
 } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { appendDiscussionEvents, clearProjects, clearTopics, listAllDiscussionEvents, listDiscussionEvents, listProjects, listTopics, putProject, putTopic, removeDiscussionEvent, removeProject as removeProjectRecord, removeRoundEvents, removeTopic, syncRoundEvents } from '@/lib/db'
+import { appendDiscussionEvents, clearProjects, clearTopics, listAllDiscussionEvents, listCustomTemplates, listDiscussionEvents, listProjects, listTopics, putCustomTemplate, putProject, putTopic, removeCustomTemplate, removeDiscussionEvent, removeProject as removeProjectRecord, removeRoundEvents, removeTopic, syncRoundEvents } from '@/lib/db'
 import { sortProjects } from '@/lib/projects'
-import { fileToPayload, isExtension, sendExtensionMessage } from '@/lib/extension'
-import { buildContextPackets, buildDebateModerationPrompt, createRoundEventDrafts, DEFAULT_SEAT_NICKNAMES, formatQuotedQuestion, normalizeDiscussionStage, QUOTE_STANCE_LABELS, resolveMentionedAgents, VERDICT_DECISION_LABELS } from '@/lib/discussion'
-import { sanitizeAnswerHtml } from '@/lib/answerHtml'
+import { fileToPayload } from '@/lib/extension'
+import { loadWebProviderConfigs, markdownToHtml, requestWebAnswer, runWebDiscussion, type WebProviderConfig, type WebProviderConfigs } from '@/lib/webAI'
+import { seatAvailabilityFor, useSeatAvailability } from '@/lib/seatAvailability'
+import { buildContextPackets, buildDebateModerationPrompt, buildRoundComparisonPrompt, createRoundEventDrafts, formatQuotedQuestion, normalizeDiscussionEvents, normalizeDiscussionStage, QUOTE_STANCE_LABELS, recorderAgentId, resolveMentionedAgents, seatCodeAt, seatCodeForAgent, seatNickname, seatRole, seatSide, snapshotSeatCodes, snapshotSeatSides, VERDICT_DECISION_LABELS } from '@/lib/discussion'
+import { sanitizeAnswerHtml, applyMinutesIssueAnchors, type SeatTagDisplay } from '@/lib/answerHtml'
+import { collectTopicMinutes, patchTopicMinutesIssue } from '@/lib/minutes'
+import { RoundComparison } from '@/components/RoundComparison'
+import { AnswerSupplementView } from '@/components/AnswerSupplement'
+import { ComposerAttachmentList } from '@/components/ComposerAttachmentList'
+import { TextSelectionToolbar } from '@/components/TextSelectionToolbar'
+import { useTextSelection, type AnswerSelection, type QuoteToolAction } from '@/lib/textSelection'
 import { VoteBoard } from '@/components/VoteBoard'
-import type { AgentDefinition, AgentId, Answer, ContextBrief, ContextPacket, DiscussionEvent, DiscussionStage, ExtensionResult, Project, QuoteAnnotation, QuoteStance, Round, Synthesis, Topic, UserVerdict } from '@/types'
+import { TopicMinutesPanel } from '@/components/TopicMinutesPanel'
+import { TopicIssuesPanel } from '@/components/TopicIssuesPanel'
+import { InlineIssueVerdict } from '@/components/InlineIssueVerdict'
+import { ProjectTemplateManager } from '@/components/ProjectTemplateManager'
+import { ProjectTemplateIcon } from '@/components/ProjectTemplateIcon'
+import { PluginInstallGuide } from '@/components/PluginInstallGuide'
+import { DEFAULT_PROJECT_TEMPLATE_ID, OUTPUT_FORMAT_LABELS, PRESET_PROJECT_TEMPLATES, projectTemplateById } from '@/lib/templates'
+import type { AgentDefinition, AgentId, Answer, AnswerSupplement, AnswerSupplementKind, ContextBrief, ContextPacket, DebateSide, DiscussionEvent, DiscussionStage, MinutesIssue, Project, ProjectTemplate, QuoteAnnotation, Round, Synthesis, Topic, TopicMinutes, UserVerdict } from '@/types'
 
 const AGENTS: Record<AgentId, AgentDefinition> = {
   deepseek: { id: 'deepseek', shortName: 'D', model: 'DeepSeek', color: '#65b9f2', description: '深度推理与技术拆解' },
@@ -70,6 +89,25 @@ const AGENTS: Record<AgentId, AgentDefinition> = {
 }
 const PRESET_AGENTS: AgentId[] = ['deepseek', 'kimi', 'doubao', 'qwen', 'yuanbao', 'chatgpt', 'claude', 'google', 'gemini']
 const DEFAULT_AGENTS: AgentId[] = ['deepseek', 'kimi']
+const DEFAULT_AGENT_NICKNAMES: Partial<Record<AgentId, string>> = {
+  deepseek: '老弟',
+  kimi: '老K',
+  doubao: '老豆',
+  yuanbao: '阿宝',
+  google: '老哥',
+  gemini: '阿娟',
+}
+const AGENT_URLS: Record<AgentId, string> = {
+  deepseek: 'https://chat.deepseek.com/',
+  kimi: 'https://www.kimi.com/',
+  doubao: 'https://www.doubao.com/chat/',
+  qwen: 'https://www.qianwen.com/chat',
+  yuanbao: 'https://yuanbao.tencent.com/',
+  chatgpt: 'https://chatgpt.com/',
+  claude: 'https://claude.ai/new',
+  google: 'https://www.google.com/search?udm=50',
+  gemini: 'https://gemini.google.com/app',
+}
 const AGENT_ICONS: Record<AgentId, string> = {
   deepseek: './deepseek.png',
   kimi: './kimi.ico',
@@ -82,12 +120,15 @@ const AGENT_ICONS: Record<AgentId, string> = {
   gemini: './gemini.png',
 }
 const MAX_FILE_SIZE = 8 * 1024 * 1024
+const MAX_ATTACHMENTS = 3
 const STAGES: Array<{ id: DiscussionStage; label: string; title: string; description: string }> = [
   { id: 'think', label: '各抒己见', title: '各席位独立问答', description: '各 AI 只保留自己与你的问答上下文，充分发散不同视角。' },
   { id: 'debate', label: '自由辩论', title: '共享上下文讨论流', description: '围绕异同点相互评价、反驳和追问，支持 @ 指定席位。' },
   { id: 'vote', label: '投票表决', title: '独立投票与你的裁决', description: '各 AI 独立投票并说明理由，最终由你裁决和输出成果。' },
 ]
 const STAGE_ICONS = { think: MessagesSquare, debate: Scale, vote: Gavel }
+const WORK_MODES = STAGES.filter((stage) => stage.id !== 'vote')
+type WorkMode = 'think' | 'debate'
 
 interface SpeechResultEventLike {
   results: ArrayLike<ArrayLike<{ transcript: string }>>
@@ -114,6 +155,16 @@ function emptyAnswer(status: Answer['status'] = 'idle'): Answer {
   }
 }
 
+async function requestSeatAnswer(prompt: string, config: WebProviderConfig): Promise<Answer> {
+  return requestWebAnswer({ config, prompt })
+}
+
+const SUPPLEMENT_ACTIONS: Record<AnswerSupplementKind, { label: string; instruction: string }> = {
+  followup: { label: '追问', instruction: '请进一步展开这部分观点，补充关键推理、实施步骤和边界条件，不要简单重复原回答。' },
+  explain: { label: '解释', instruction: '请用更清晰、易懂的方式解释这部分内容，说明关键概念、因果关系和必要例子，不要扩展到无关主题。' },
+  verify: { label: '求证', instruction: '请搜索并核验这部分内容。优先使用可靠的一手来源，给出可点击出处和来源日期，说明证据支持或反驳了什么，并按【事实】【推断】【猜测】区分结论；无法联网或无法核实时必须明确说明。' },
+}
+
 function answerAttachments(html: string) {
   const source = document.createElement('template')
   source.innerHTML = html
@@ -132,44 +183,81 @@ function answerAttachments(html: string) {
   })
 }
 
-function mergeRecoveredRounds(topic: Topic, session?: { rounds: Round[] }): Topic {
-  if (!session?.rounds.length) return topic
-  const rounds = [...topic.rounds]
-  for (const recovered of session.rounds) {
-    if (rounds.some((round) => round.id === recovered.id)) continue
-    const recoveredTime = new Date(recovered.createdAt).getTime()
-    const index = rounds.findIndex((local) => {
-      const interrupted = Object.values(local.answers).some((answer) => /message channel closed|asynchronous response/i.test(answer?.error || ''))
-      return interrupted && local.prompt === recovered.prompt && Math.abs(new Date(local.createdAt).getTime() - recoveredTime) < 5000
-    })
-    if (index < 0) continue
-    const local = rounds[index]
-    rounds[index] = { ...recovered, id: local.id, prompt: local.prompt, stage: local.stage, attachments: local.attachments }
+function createProject(name = '未命名项目', template: ProjectTemplate = PRESET_PROJECT_TEMPLATES.at(-1)!): Project {
+  const now = new Date().toISOString()
+  return { id: `project-${crypto.randomUUID()}`, name, template: { ...template, outputFormats: [...template.outputFormats], seatRoles: { ...(template.seatRoles || {}) } }, createdAt: now, updatedAt: now }
+}
+
+function defaultSeatNicknames(seatOrder: AgentId[]): Record<string, string> {
+  return Object.fromEntries(seatOrder.map((id, index) => [seatCodeAt(index), DEFAULT_AGENT_NICKNAMES[id] || AGENTS[id].model]))
+}
+
+function createTopic(projectId: string, id = `topic-${crypto.randomUUID()}`, title = '新话题', projectTemplate?: ProjectTemplate): Topic {
+  const now = new Date().toISOString()
+  return { id, projectId, title, createdAt: now, updatedAt: now, rounds: [], selectedAgentIds: DEFAULT_AGENTS, seatOrder: DEFAULT_AGENTS, seatRoles: { ...(projectTemplate?.seatRoles || {}) }, seatNicknames: defaultSeatNicknames(DEFAULT_AGENTS), seatSides: {}, recorderSeat: 'A', activeStage: 'think', moderatorEnabled: true, deliveries: {} }
+}
+
+function arrangeTopicTree(topics: Topic[]): Array<{ topic: Topic; depth: number }> {
+  const ids = new Set(topics.map((topic) => topic.id))
+  const children = new Map<string, Topic[]>()
+  const roots: Topic[] = []
+  for (const topic of topics) {
+    if (topic.parentTopicId && ids.has(topic.parentTopicId)) {
+      const siblings = children.get(topic.parentTopicId) || []
+      siblings.push(topic)
+      children.set(topic.parentTopicId, siblings)
+    } else {
+      roots.push(topic)
+    }
   }
-  return { ...topic, rounds }
-}
-
-function createProject(name = '未命名项目'): Project {
-  const now = new Date().toISOString()
-  return { id: `project-${crypto.randomUUID()}`, name, createdAt: now, updatedAt: now }
-}
-
-function createTopic(projectId: string, id = `topic-${crypto.randomUUID()}`, title = '新话题'): Topic {
-  const now = new Date().toISOString()
-  return { id, projectId, title, createdAt: now, updatedAt: now, rounds: [], selectedAgentIds: DEFAULT_AGENTS, seatOrder: DEFAULT_AGENTS, seatNicknames: { ...DEFAULT_SEAT_NICKNAMES }, activeStage: 'think', chairmanId: 'deepseek', moderatorEnabled: true, deliveries: {} }
+  const ordered: Array<{ topic: Topic; depth: number }> = []
+  const visited = new Set<string>()
+  const visit = (topic: Topic, depth: number) => {
+    if (visited.has(topic.id)) return
+    visited.add(topic.id)
+    ordered.push({ topic, depth })
+    for (const child of children.get(topic.id) || []) visit(child, depth + 1)
+  }
+  roots.forEach((topic) => visit(topic, 0))
+  // 异常数据若形成循环，也不能让话题从侧栏消失。
+  topics.forEach((topic) => visit(topic, 0))
+  return ordered
 }
 
 function normalizeTopic(topic: Topic, fallbackProjectId: string): Topic {
-  const seatNicknames = { ...DEFAULT_SEAT_NICKNAMES, ...topic.seatNicknames }
-  if (topic.seatNicknames?.yuanbao === '阿Y') seatNicknames.yuanbao = DEFAULT_SEAT_NICKNAMES.yuanbao
-  if (topic.seatNicknames?.gemini === '阿GE') seatNicknames.gemini = DEFAULT_SEAT_NICKNAMES.gemini
+  const seatOrder = topic.seatOrder?.length ? [...topic.seatOrder] : [...topic.selectedAgentIds]
+  const legacyRecorder = topic.chairmanId && seatOrder.includes(topic.chairmanId) ? topic.chairmanId : topic.selectedAgentIds[0]
+  const migratedRecorderSeat = seatCodeAt(Math.max(0, seatOrder.indexOf(legacyRecorder)))
+  const recorderSeat = topic.selectedAgentIds.some((id) => seatCodeAt(seatOrder.indexOf(id)) === topic.recorderSeat)
+    ? topic.recorderSeat
+    : topic.selectedAgentIds.some((id) => seatCodeAt(seatOrder.indexOf(id)) === migratedRecorderSeat)
+      ? migratedRecorderSeat
+      : seatCodeAt(seatOrder.indexOf(topic.selectedAgentIds[0]))
+  const seatCodes = Object.fromEntries(seatOrder.map((id, index) => [id, seatCodeAt(index)]))
+  const defaultNicknames = defaultSeatNicknames(seatOrder)
+  const seatNicknames = Object.fromEntries(seatOrder.map((id, index) => {
+    const code = seatCodeAt(index)
+    return [code, topic.seatNicknames?.[code] || topic.seatNicknames?.[id] || defaultNicknames[code]]
+  }))
+  const seatSides = Object.fromEntries(seatOrder.flatMap((_, index) => {
+    const code = seatCodeAt(index)
+    const side = topic.seatSides?.[code]
+    return side === 'red' || side === 'blue' ? [[code, side] as const] : []
+  })) as Record<string, DebateSide>
+  const roundSeatSides = Object.fromEntries(seatOrder.flatMap((id) => {
+    const side = seatSides[seatCodes[id]]
+    return side ? [[id, side] as const] : []
+  })) as Partial<Record<AgentId, DebateSide>>
   return {
     ...topic,
     projectId: topic.projectId || fallbackProjectId,
     activeStage: normalizeDiscussionStage(topic.activeStage),
-    seatOrder: topic.seatOrder?.length ? topic.seatOrder : [...topic.selectedAgentIds],
+    seatOrder,
+    seatRoles: topic.seatRoles || {},
     seatNicknames,
-    chairmanId: topic.chairmanId || topic.selectedAgentIds[0],
+    seatSides,
+    recorderSeat,
+    chairmanId: undefined,
     moderatorEnabled: topic.moderatorEnabled !== false,
     deliveries: topic.deliveries || {},
     rounds: topic.rounds.flatMap((round) => {
@@ -186,85 +274,52 @@ function normalizeTopic(topic: Topic, fallbackProjectId: string): Topic {
         migrated.push({ id: `${round.id}-summary`, prompt: '最终结论', createdAt: round.conclusion.updatedAt, stage: 'vote', answers: round.conclusion.chairmanId === 'user' ? {} : { [round.conclusion.chairmanId]: answer }, conclusion: round.conclusion })
       }
       return migrated
-    }),
+    }).map((round) => ({
+      ...round,
+      seatCodes: round.seatCodes || seatCodes,
+      seatSides: round.seatSides || roundSeatSides,
+    })),
   }
 }
 
-function mockDiscussion(prompt: string, selected: AgentId[], stage: DiscussionStage): Round {
-  return {
-    id: `preview-${Date.now()}`,
-    prompt,
-    createdAt: new Date().toISOString(),
-    stage,
-    answers: Object.fromEntries(selected.map((id) => {
-      const vote = id === 'kimi' ? '反对' : '赞成'
-      return [id, {
-        ...emptyAnswer('done'),
-        text: stage === 'vote'
-          ? `表决：${vote}\n理由：【演示回答】${AGENTS[id].model} 根据当前材料独立判断，仍需用小范围实验验证关键假设。`
-          : `【演示回答，未连接真实 AI】${AGENTS[id].model} 对“${prompt}”的${stage === 'debate' ? '辩论回应' : '独立分析'}`,
-        html: stage === 'vote'
-          ? `<p><strong>表决：${vote}</strong></p><p>理由：【演示回答】根据当前材料独立判断，仍需验证关键假设。</p>`
-          : `<h3>演示回答 · ${AGENTS[id].model}</h3><p><strong>当前预览未连接真实 AI。</strong></p><p>围绕“${prompt}”，先明确目标与约束，再用小范围实验验证关键假设。</p><ul><li>拆解问题与现有条件</li><li>给出可执行的第一步</li><li>标注需要进一步验证的风险</li></ul>`,
-      }]
-    })) as Round['answers'],
-  }
+function sanitizeIssueHtml(html: string, text: string, annotations: QuoteAnnotation[], seatDisplay: SeatTagDisplay, issues: MinutesIssue[]): string {
+  const template = document.createElement('template')
+  template.innerHTML = sanitizeAnswerHtml(html, text, annotations, seatDisplay)
+  applyMinutesIssueAnchors(template.content, issues)
+  return template.innerHTML
 }
 
-function mockModeration(round: Round, chairmanId: AgentId): Synthesis {
-  return {
-    chairmanId,
-    createdAt: new Date().toISOString(),
-    text: `## 研究目标与当前问题\n围绕“${round.prompt}”形成可验证的方案。\n\n## 用户确认与裁决\n暂无。\n\n## 各方关键立场与依据\n各方保留关于优先约束的不同理由。\n\n## 共识与核心分歧\n共识是先用小范围实验验证；分歧在于优先验证哪项约束。\n\n## 下一步与所需证据\n补充一个可比较的实验指标；下一轮只讨论验证指标。`,
-    html: '<h2>研究目标与当前问题</h2><p>形成可验证的方案。</p><h2>用户确认与裁决</h2><p>暂无。</p><h2>各方关键立场与依据</h2><p>各方保留关于优先约束的不同理由。</p><h2>共识与核心分歧</h2><p>先用小范围实验验证。</p><h2>下一步与所需证据</h2><p>下一轮只讨论验证指标。</p>',
-  }
-}
-
-function formatBytes(size: number): string {
-  if (size < 1024) return `${size} B`
-  if (size < 1024 * 1024) return `${Math.round(size / 1024)} KB`
-  return `${(size / 1024 / 1024).toFixed(1)} MB`
-}
-
-function AnswerSeatPlaceholder({ agentId, disabled, onFollowUp }: { agentId: AgentId; disabled: boolean; onFollowUp: () => void }) {
+function AnswerSeatPlaceholder({ agentId, seatCode, nickname, role, side, disabled, onFollowUp }: { agentId: AgentId; seatCode: string; nickname?: string; role?: string; side?: DebateSide; disabled: boolean; onFollowUp: () => void }) {
   const agent = AGENTS[agentId]
   return (
-    <div className="answer-seat-placeholder" data-agent={agentId} aria-label={`${agent.model}本轮未提问`}>
+    <div className={`answer-seat-placeholder ${side ? `side-${side}` : ''}`} data-agent={agentId} aria-label={`席位 ${seatCode}本轮未提问`}>
       <span className="answer-avatar"><img src={AGENT_ICONS[agentId]} alt="" /></span>
-      <span>{agent.shortName} · 本轮未提问</span>
+      <span>{nickname || `席位 ${seatCode}`}{role ? ` · ${role}` : ''}{side ? ` · ${side === 'red' ? '红方' : '蓝方'}` : ''} · {agent.model} · 本轮未提问</span>
       <button type="button" className="follow-up-agent-button" aria-label={`补问 ${agent.model}`} title={`只向 ${agent.model} 补发本轮问题，不影响其他席位`} disabled={disabled} onClick={onFollowUp}><MessageSquarePlus size={13} />补问</button>
     </div>
   )
 }
 
-interface AnswerSelection {
-  quote: string
-  prefix: string
-  suffix: string
-  top: number
-  left: number
-  rects: Array<{ top: number; left: number; width: number; height: number }>
-}
-
-type QuoteToolAction = QuoteStance
-
-function rangeText(range: Range) {
-  const content = range.cloneContents()
-  content.querySelectorAll('.answer-quote-bubble, button').forEach((node) => node.remove())
-  return content.textContent || ''
-}
-
-function AnswerCard({ roundId, agentId, answer, annotations, highlightAnnotations, collapsed, reading, retryDisabled, onOpen, onCopy, onToolAction, onEditAnnotation, onDeleteAnnotation, onQuoteAnnotation, onToggleCollapsed, onToggleRead, onSkip, onRetry, onDelete }: {
+function AnswerCard({ roundId, agentId, seatCode, nickname, role, side, seatDisplay, answer, annotations, highlightAnnotations, issues, collapsed, reading, retryDisabled, supplementRunning, onOpen, onCaptureManual, onCopy, onOpenIssue, onToolAction, onEditAnnotation, onDeleteAnnotation, onQuoteAnnotation, onToggleCollapsed, onToggleRead, onSkip, onRetry, onRetrySupplement, onDelete }: {
   roundId: string
   agentId: AgentId
+  seatCode: string
+  nickname?: string
+  role?: string
+  side?: DebateSide
+  seatDisplay: SeatTagDisplay
   answer: Answer
   annotations: QuoteAnnotation[]
   highlightAnnotations: QuoteAnnotation[]
+  issues: MinutesIssue[]
   collapsed: boolean
   reading: boolean
   retryDisabled: boolean
+  supplementRunning: boolean
   onOpen: (agentId: AgentId) => void
+  onCaptureManual: () => void
   onCopy: (text: string) => void
+  onOpenIssue: (issueId: string, anchor: HTMLElement) => void
   onToolAction: (action: QuoteToolAction, selection: AnswerSelection) => void
   onEditAnnotation: (annotation: QuoteAnnotation) => void
   onDeleteAnnotation: (annotation: QuoteAnnotation) => void
@@ -273,16 +328,21 @@ function AnswerCard({ roundId, agentId, answer, annotations, highlightAnnotation
   onToggleRead: () => void
   onSkip: (agentId: AgentId) => void
   onRetry: () => void
+  onRetrySupplement: (supplement: AnswerSupplement) => void
   onDelete: () => void
 }) {
   const agent = AGENTS[agentId]
   const attachments = answerAttachments(answer.html)
-  const highlightSignature = JSON.stringify(highlightAnnotations)
+  const originalHighlightAnnotations = highlightAnnotations.filter((item) => !item.supplementId)
+  const originalIssues = issues.filter((issue) => !issue.annotationId || originalHighlightAnnotations.some((item) => item.id === issue.annotationId))
+  const highlightSignature = JSON.stringify(originalHighlightAnnotations)
+  const issueSignature = JSON.stringify(originalIssues)
+  const seatDisplaySignature = JSON.stringify(seatDisplay)
   const html = useMemo(
-    () => sanitizeAnswerHtml(answer.html, answer.text, highlightAnnotations),
+    () => sanitizeIssueHtml(answer.html, answer.text, originalHighlightAnnotations, seatDisplay, originalIssues),
     // 选中文字只弹出工具条，不能重建回答 DOM，否则浏览器选区会被清空。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [answer.html, answer.text, highlightSignature],
+    [answer.html, answer.text, highlightSignature, issueSignature, seatDisplaySignature],
   )
   const phase = answer.status === 'idle'
     ? 'connecting'
@@ -290,7 +350,7 @@ function AnswerCard({ roundId, agentId, answer, annotations, highlightAnnotation
       ? answer.phase || (answer.text ? 'streaming' : 'thinking')
       : undefined
   const status = answer.status === 'done'
-    ? '已完成'
+    ? answer.capturedFromWeb ? '手动录入' : '已完成'
     : answer.status === 'error'
       ? ''
       : phase === 'connecting'
@@ -299,14 +359,9 @@ function AnswerCard({ roundId, agentId, answer, annotations, highlightAnnotation
           ? '回答中'
           : '思考中'
   const waitingText = phase === 'connecting' ? '正在连接 AI 网页…' : phase === 'streaming' ? '正在接收回答…' : '正在思考，等待首个回答…'
-  const [selection, setSelection] = useState<AnswerSelection | null>(null)
   const [annotationsExpanded, setAnnotationsExpanded] = useState(true)
-  const contentRef = useRef<HTMLDivElement>(null)
-  const selectionMouseDownRef = useRef(false)
-
-  function closeSelection() {
-    setSelection(null)
-  }
+  const [supplementsExpanded, setSupplementsExpanded] = useState(true)
+  const { contentRef, selection, selectionMouseDownRef, choose } = useTextSelection('answer', onToolAction)
 
   function toggleCollapsed() {
     onToggleCollapsed()
@@ -317,64 +372,12 @@ function AnswerCard({ roundId, agentId, answer, annotations, highlightAnnotation
     }
   }
 
-  useEffect(() => {
-    if (!selection) return
-    const close = () => closeSelection()
-    window.addEventListener('scroll', close, true)
-    return () => window.removeEventListener('scroll', close, true)
-  }, [selection])
-
-  const captureSelection = useCallback((element: HTMLElement) => {
-    const current = window.getSelection()
-    if (!current || current.isCollapsed || current.rangeCount === 0) { setSelection(null); return }
-    const range = current.getRangeAt(0)
-    if (!element.contains(range.commonAncestorContainer)) { setSelection(null); return }
-    const quote = rangeText(range).trim()
-    if (!quote) { setSelection(null); return }
-    const before = range.cloneRange()
-    before.selectNodeContents(element)
-    before.setEnd(range.startContainer, range.startOffset)
-    const after = range.cloneRange()
-    after.selectNodeContents(element)
-    after.setStart(range.endContainer, range.endOffset)
-    const rect = range.getBoundingClientRect()
-    const rects = Array.from(range.getClientRects())
-      .filter((item) => item.width > 0 && item.height > 0)
-      .map((item) => ({ top: item.top, left: item.left, width: item.width, height: item.height }))
-    setSelection({
-      quote,
-      prefix: rangeText(before).slice(-80),
-      suffix: rangeText(after).slice(0, 80),
-      top: Math.max(8, rect.top - 48),
-      left: Math.max(8, Math.min(window.innerWidth - 448, rect.left)),
-      rects,
-    })
-  }, [])
-
-  useEffect(() => {
-    const finishSelection = (event: MouseEvent) => {
-      if (event.button !== 0 || !selectionMouseDownRef.current) return
-      selectionMouseDownRef.current = false
-      const element = contentRef.current
-      if (!element) return
-      requestAnimationFrame(() => {
-        if (element.isConnected) captureSelection(element)
-      })
-    }
-    document.addEventListener('mouseup', finishSelection)
-    return () => document.removeEventListener('mouseup', finishSelection)
-  }, [captureSelection])
-
-  function choose(action: QuoteToolAction) {
-    if (!selection) return
-    onToolAction(action, selection)
-    closeSelection()
-    window.getSelection()?.removeAllRanges()
-  }
-
   function locateSource(annotation: QuoteAnnotation) {
     const card = document.getElementById(`${roundId}-${agentId}`)
-    const target = card?.querySelector<HTMLElement>(`[data-annotation-id="${annotation.id}"]`)
+    const sourceRoot = annotation.source === 'comparison'
+      ? document.getElementById(roundId)?.querySelector('.round-comparison')
+      : card
+    const target = sourceRoot?.querySelector<HTMLElement>(`[data-annotation-id="${annotation.id}"]`)
     if (!target) return
     target.scrollIntoView({ behavior: 'smooth', block: 'center' })
     target.classList.add('source-located')
@@ -382,11 +385,11 @@ function AnswerCard({ roundId, agentId, answer, annotations, highlightAnnotation
   }
 
   return (
-    <article className={`answer-card ${reading ? 'reading' : ''} ${collapsed ? 'collapsed' : ''}`} id={`${roundId}-${agentId}`} data-agent={agentId}>
+    <article className={`answer-card ${reading ? 'reading' : ''} ${collapsed ? 'collapsed' : ''} ${side ? `side-${side}` : ''}`} id={`${roundId}-${agentId}`} data-agent={agentId}>
       <header className="answer-header">
         <span className="answer-avatar"><img src={AGENT_ICONS[agentId]} alt="" /></span>
-        <div><strong>{agent.model}</strong><span>{agent.description}</span></div>
-        <span className="compact-seat-code">{agent.shortName}</span>
+        <div><strong>{agent.model}</strong><span>{nickname || `席位 ${seatCode}`}{role ? ` · ${role}` : ''}{side ? ` · ${side === 'red' ? '红方' : '蓝方'}` : ''}</span></div>
+        <span className="compact-seat-code">{nickname || seatCode}</span>
         {answer.status !== 'error' && <span className={`answer-status ${answer.status} ${phase || ''}`} aria-live="polite">
           {(answer.status === 'running' || answer.status === 'idle') && <LoaderCircle size={12} className="spin" />}{status}
         </span>}
@@ -394,22 +397,18 @@ function AnswerCard({ roundId, agentId, answer, annotations, highlightAnnotation
         <button type="button" className="answer-read-button" aria-pressed={reading} aria-label={reading ? '退出整栏' : '整栏阅读'} title={reading ? '还原这张卡片' : `集中阅读 ${agent.model}`} onClick={onToggleRead}>{reading ? <Minimize2 size={14} /> : <Maximize2 size={14} />}</button>
         <button type="button" className="answer-delete-button" aria-label={`删除 ${agent.model} 的这条记录`} title="删除这份席位记录" onClick={onDelete}><Trash2 size={13} /></button>
       </header>
-      {selection && <>
-        <div className="selection-highlight-layer" aria-hidden="true">
-          {selection.rects.map((rect, index) => <span className="selection-highlight" key={`${rect.top}-${rect.left}-${index}`} style={rect} />)}
-        </div>
-        <div className="selection-toolbar" role="toolbar" aria-label="选中文字操作" style={{ top: selection.top, left: selection.left }} onMouseDown={(event) => event.preventDefault()}>
-          <button type="button" onClick={() => choose('quote')}><MessageSquareQuote size={14} />添加到对话框</button>
-          <button type="button" className="agree" onClick={() => choose('agree')}><ThumbsUp size={14} />赞同</button>
-          <button type="button" className="disagree" onClick={() => choose('disagree')}><ThumbsDown size={14} />反对</button>
-          <button type="button" onClick={() => choose('note')}><NotebookPen size={14} />批注</button>
-        </div>
-      </>}
+      <div className="answer-card-body">
+      <TextSelectionToolbar selection={selection} onChoose={choose} />
       {html ? <div
         className={`answer-content ${phase === 'streaming' ? 'streaming' : ''}`}
         ref={contentRef}
         onMouseDown={(event) => { selectionMouseDownRef.current = event.button === 0 }}
         onClick={(event) => {
+          const issueAnchor = (event.target as HTMLElement).closest<HTMLElement>('[data-minutes-issue]')
+          if (issueAnchor?.dataset.minutesIssue) {
+            onOpenIssue(issueAnchor.dataset.minutesIssue, issueAnchor)
+            return
+          }
           const annotationButton = (event.target as HTMLElement).closest<HTMLElement>('[data-annotation-edit]')
           if (annotationButton) {
             const annotation = highlightAnnotations.find((item) => item.id === annotationButton.dataset.annotationEdit)
@@ -428,6 +427,26 @@ function AnswerCard({ roundId, agentId, answer, annotations, highlightAnnotation
           ? <span className={`answer-waiting ${phase || ''}`}><span className="answer-waiting-pulse" />{waitingText}</span>
           : '尚未收到回答')}
       </div>}
+      {!!answer.supplements?.length && <section className={`answer-supplements ${supplementsExpanded ? '' : 'collapsed'}`} aria-label="单席连续补充">
+        <button type="button" className="annotations-toggle supplements-toggle" aria-label={supplementsExpanded ? '收起单席补充' : '展开单席补充'} aria-expanded={supplementsExpanded} onClick={() => setSupplementsExpanded((current) => !current)}>
+          {supplementsExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}<span>单席补充</span><small>{answer.supplements.length} 条</small>
+        </button>
+        {supplementsExpanded && <div className="answer-supplement-list">
+          {answer.supplements.map((supplement) => <AnswerSupplementView
+            key={supplement.id}
+            supplement={supplement}
+            seatDisplay={seatDisplay}
+            highlightAnnotations={highlightAnnotations.filter((item) => item.supplementId === supplement.id)}
+            issues={issues.filter((issue) => issue.annotationId && highlightAnnotations.some((item) => item.id === issue.annotationId && item.supplementId === supplement.id))}
+            running={supplementRunning}
+            onToolAction={onToolAction}
+            onOpenIssue={onOpenIssue}
+            onEditAnnotation={onEditAnnotation}
+            onCopy={onCopy}
+            onRetry={() => onRetrySupplement(supplement)}
+          />)}
+        </div>}
+      </section>}
       {!!annotations.length && <section className={`answer-annotations ${annotationsExpanded ? '' : 'collapsed'}`} aria-label="我的引用批注">
         <button type="button" className="annotations-toggle" aria-label={annotationsExpanded ? '收起批注' : '展开批注'} aria-expanded={annotationsExpanded} onClick={() => setAnnotationsExpanded((current) => !current)}>
           {annotationsExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}<span>批注</span><small>{annotations.length} 条</small>
@@ -456,6 +475,15 @@ function AnswerCard({ roundId, agentId, answer, annotations, highlightAnnotation
       {answer.error && <div className="answer-error">
         <span>{answer.error}</span>
         {answer.status === 'error' && <button type="button" className="retry-agent-button" aria-label={`重试 ${agent.model}`} title={`只重新询问 ${agent.model}，不影响其他席位`} disabled={retryDisabled} onClick={onRetry}><RotateCcw size={14} />重试</button>}
+        {answer.status === 'error' && <button
+          type="button"
+          className="manual-capture-button"
+          aria-label={`录入回答 ${agent.model}`}
+          title={`粘贴 ${agent.model} 在原网页或其他工具中的真实回答`}
+          onClick={onCaptureManual}
+        >
+          <SquarePen size={14} />录入回答
+        </button>}
       </div>}
       <footer className="answer-actions">
         <button type="button" onClick={() => onOpen(agentId)}><ExternalLink size={14} />原网页</button>
@@ -463,6 +491,7 @@ function AnswerCard({ roundId, agentId, answer, annotations, highlightAnnotation
         {(answer.status === 'running' || answer.status === 'idle') && <button type="button" className="skip-agent-button" onClick={() => onSkip(agentId)}><Square size={13} />移出本轮</button>}
         {collapsed && <button type="button" className="answer-expand-preview" onClick={toggleCollapsed}><span>展开阅读全文</span><ChevronDown size={14} /></button>}
       </footer>
+      </div>
     </article>
   )
 }
@@ -476,6 +505,9 @@ export default function App() {
   const [topicTitle, setTopicTitle] = useState('')
   const [topicProjectId, setTopicProjectId] = useState('')
   const [topicProjectName, setTopicProjectName] = useState('')
+  const [topicTemplateId, setTopicTemplateId] = useState(DEFAULT_PROJECT_TEMPLATE_ID)
+  const [customTemplates, setCustomTemplates] = useState<ProjectTemplate[]>([])
+  const [templateManagerOpen, setTemplateManagerOpen] = useState(false)
   const [actionMenu, setActionMenu] = useState<{ kind: 'project' | 'topic'; id: string } | null>(null)
   const [renameTarget, setRenameTarget] = useState<{ kind: 'project' | 'topic'; id: string; name: string } | null>(null)
   const [renameValue, setRenameValue] = useState('')
@@ -487,15 +519,34 @@ export default function App() {
   const [mentionQuery, setMentionQuery] = useState<string | null>(null)
   const [mentionIndex, setMentionIndex] = useState(0)
   const [files, setFiles] = useState<File[]>([])
-  const [notice, setNotice] = useState('')
+  const [notice, setNoticeState] = useState('')
+  const [noticeAgentIds, setNoticeAgentIds] = useState<AgentId[]>([])
+  function setNotice(text: string, agentIds: AgentId[] = []) {
+    setNoticeState(text)
+    setNoticeAgentIds(text ? agentIds : [])
+  }
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [nicknameOpen, setNicknameOpen] = useState(false)
-  const [nicknameDrafts, setNicknameDrafts] = useState<Partial<Record<AgentId, string>>>({})
+  const [pluginGuideOpen, setPluginGuideOpen] = useState(() => localStorage.getItem('aibs-plugin-guide-dismissed-v1') !== '1')
+  const [providerConfigs] = useState<WebProviderConfigs>(loadWebProviderConfigs)
+  const [onboardingAgentId, setOnboardingAgentId] = useState<AgentId | null>(null)
+  const { helperConnected, helperStatuses, manualReady, confirmManually } = useSeatAvailability()
+  const [manualAnswerDraft, setManualAnswerDraft] = useState<{ roundId: string; agentId: AgentId; prompt: string; text: string } | null>(null)
+  const [minutesOpen, setMinutesOpen] = useState(false)
+  const [issuesOpen, setIssuesOpen] = useState(false)
+  const [activeIssueVerdict, setActiveIssueVerdict] = useState<{ issueId: string; top: number; left: number } | null>(null)
+  const [voteIssuePickerOpen, setVoteIssuePickerOpen] = useState(false)
+  const [seatConfigOpen, setSeatConfigOpen] = useState(false)
+  const [seatRoleDrafts, setSeatRoleDrafts] = useState<Record<string, string>>({})
+  const [seatNicknameDrafts, setSeatNicknameDrafts] = useState<Record<string, string>>({})
+  const [seatSideDrafts, setSeatSideDrafts] = useState<Record<string, DebateSide | ''>>({})
+  const [seatAgentDrafts, setSeatAgentDrafts] = useState<Record<string, AgentId>>({})
+  const [recorderDraft, setRecorderDraft] = useState('A')
   const [sendShortcut, setSendShortcut] = useState<'enter' | 'ctrl-enter'>(() => localStorage.getItem('aibs-send-shortcut') === 'ctrl-enter' ? 'ctrl-enter' : 'enter')
-  const [diagnosing, setDiagnosing] = useState(false)
   const [sending, setSending] = useState(false)
   const [retryingKey, setRetryingKey] = useState('')
-  const [moderating, setModerating] = useState(false)
+  const [deepeningKeys, setDeepeningKeys] = useState<string[]>([])
+  const [moderatingRoundIds, setModeratingRoundIds] = useState<string[]>([])
+  const [comparingRoundIds, setComparingRoundIds] = useState<string[]>([])
   const [listening, setListening] = useState(false)
   const [activeNav, setActiveNav] = useState('all-discussion')
   const [topicsCollapsed, setTopicsCollapsed] = useState(() => localStorage.getItem('aibs-topics-collapsed') === 'true')
@@ -508,34 +559,60 @@ export default function App() {
   const { resolvedTheme, setTheme } = useTheme()
   const brandLogo = resolvedTheme === 'dark' ? './aibs-logo-dark.svg' : './aibs-logo-light.svg'
   const topicsRef = useRef<Topic[]>([])
+  const moderationQueuesRef = useRef(new Map<string, Promise<void>>())
+  const moderationPendingJobsRef = useRef(new Set<string>())
+  const comparisonPendingJobsRef = useRef(new Set<string>())
+  const activeRoundIdRef = useRef('')
+  const requestControllersRef = useRef(new Map<string, AbortController>())
   const composerInputRef = useRef<HTMLTextAreaElement>(null)
   const conversationAreaRef = useRef<HTMLElement>(null)
   const composerZoneRef = useRef<HTMLDivElement>(null)
   const mentionStartRef = useRef(0)
+  const issueCursorRef = useRef('')
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null)
+  const projectTemplates = useMemo(() => [...PRESET_PROJECT_TEMPLATES, ...customTemplates], [customTemplates])
   const activeTopic = topics.find((topic) => topic.id === activeTopicId) || topics.find((topic) => topic.projectId === activeProjectId) || topics[0]
-  const currentStage = normalizeDiscussionStage(activeTopic?.activeStage)
+  const activeProject = projects.find((project) => project.id === activeTopic?.projectId)
+  const selectedTopicTemplate = projectTemplateById(projectTemplates, topicTemplateId)
   const discussionRounds = activeTopic?.rounds || []
+  const latestWorkMode = [...discussionRounds].reverse().find((round) => normalizeDiscussionStage(round.stage) !== 'vote')
+  const currentStage: WorkMode = activeTopic?.activeStage === 'think' || activeTopic?.activeStage === 'debate'
+    ? activeTopic.activeStage
+    : latestWorkMode ? normalizeDiscussionStage(latestWorkMode.stage) as WorkMode : 'debate'
+  const agentSeatCode = (agentId: AgentId, round?: Round) => activeTopic ? seatCodeForAgent(activeTopic, agentId, round) : '?'
   const working = sending || !!retryingKey
+  const topicIssues = activeTopic?.minutes?.issues || []
+  const pendingIssueCount = topicIssues.filter((issue) => issue.status !== 'decided').length
+  const issueNumbers = Object.fromEntries(topicIssues.map((issue, index) => [issue.id, index + 1]))
+  const issueSeatOptions = activeTopic ? (activeTopic.seatOrder || activeTopic.selectedAgentIds).map((id) => {
+    const code = seatCodeForAgent(activeTopic, id)
+    return { code, label: seatNickname(activeTopic, code) || code }
+  }) : []
+  const activeIssue = topicIssues.find((issue) => issue.id === activeIssueVerdict?.issueId)
   const mentionOptions: Array<{ id: AgentId; token: string; label: string; description: string }> = mentionQuery === null ? [] : [
-    ...(activeTopic?.selectedAgentIds || DEFAULT_AGENTS).map((id) => ({ id, token: `@${AGENTS[id].shortName}`, label: AGENTS[id].model, description: `${AGENTS[id].model} · ${AGENTS[id].description}` })),
+    ...(activeTopic?.selectedAgentIds || DEFAULT_AGENTS).map((id) => {
+      const code = activeTopic ? seatCodeForAgent(activeTopic, id) : seatCodeAt(DEFAULT_AGENTS.indexOf(id))
+      const nickname = activeTopic ? seatNickname(activeTopic, code) : ''
+      const role = activeTopic ? seatRole(activeTopic, code) : ''
+      return { id, token: `@${code}`, label: `${code}·${nickname || code}${role ? ` · ${role}` : ''}`, description: `${AGENTS[id].model} · ${role || '未限定角色'}` }
+    }),
   ].filter((option) => {
     const query = mentionQuery.toLowerCase()
-    return !query || option.label.toLowerCase().includes(query) || option.token.toLowerCase().includes(query) || AGENTS[option.id].shortName.toLowerCase() === query
+    return !query || option.label.toLowerCase().includes(query) || option.token.toLowerCase().includes(query) || option.description.toLowerCase().includes(query)
   })
 
   const contextPreview = useMemo(() => {
     if (!activeTopic) return ''
-    const responders = currentStage === 'vote' ? activeTopic.selectedAgentIds : resolveMentionedAgents(prompt, activeTopic.selectedAgentIds) || activeTopic.selectedAgentIds
+    const responders = resolveMentionedAgents(prompt, activeTopic.selectedAgentIds, activeTopic) || activeTopic.selectedAgentIds
     const seq = discussionEvents.reduce((max, event) => Math.max(max, event.seq), 0) + 1
     const previewEvent: DiscussionEvent = {
       id: 'preview:user', topicId: activeTopic.id, seq, createdAt: new Date().toISOString(),
       actorType: 'user', actorId: 'user', seatCode: 'I', stage: currentStage, kind: 'message',
       text: prompt, roundId: 'preview', references: [], contextVersion: activeTopic.contextBrief?.version || 1, status: 'done',
     }
-    const packets = buildContextPackets(activeTopic, formatQuotedQuestion(prompt || '本轮问题', composerQuotes), responders, [...discussionEvents, previewEvent], previewEvent)
+    const packets = buildContextPackets(activeTopic, formatQuotedQuestion(prompt || '本轮问题', composerQuotes, activeTopic), responders, [...discussionEvents, previewEvent], previewEvent, activeProject?.template)
     return responders.map((id) => packets[id]?.preview).filter(Boolean).join('；')
-  }, [activeTopic, discussionEvents, prompt, composerQuotes, currentStage])
+  }, [activeTopic, activeProject?.template, discussionEvents, prompt, composerQuotes, currentStage])
 
   useEffect(() => { topicsRef.current = topics }, [topics])
 
@@ -549,6 +626,39 @@ export default function App() {
     window.addEventListener('keydown', handleShortcut)
     return () => window.removeEventListener('keydown', handleShortcut)
   }, [working, activeProjectId, projects, settingsOpen, renameTarget])
+
+  useEffect(() => {
+    const handleIssueShortcut = (event: KeyboardEvent) => {
+      if (event.key !== 'F3' || event.ctrlKey || event.metaKey || event.altKey) return
+      event.preventDefault()
+      if (settingsOpen || newTopicOpen || renameTarget || templateManagerOpen || seatConfigOpen) return
+      navigateIssue(event.shiftKey ? -1 : 1)
+    }
+    window.addEventListener('keydown', handleIssueShortcut)
+    return () => window.removeEventListener('keydown', handleIssueShortcut)
+  }, [activeTopic?.id, settingsOpen, newTopicOpen, renameTarget, templateManagerOpen, seatConfigOpen])
+
+  useEffect(() => {
+    issueCursorRef.current = ''
+    setIssuesOpen(false)
+    setMinutesOpen(false)
+    setActiveIssueVerdict(null)
+  }, [activeTopic?.id])
+
+  useEffect(() => {
+    if (!activeIssueVerdict) return
+    const closeOnOutside = (event: MouseEvent) => {
+      const target = event.target as HTMLElement
+      if (!target.closest('.inline-issue-verdict, [data-minutes-issue]')) setActiveIssueVerdict(null)
+    }
+    const closeOnScroll = () => setActiveIssueVerdict(null)
+    document.addEventListener('mousedown', closeOnOutside)
+    window.addEventListener('scroll', closeOnScroll, true)
+    return () => {
+      document.removeEventListener('mousedown', closeOnOutside)
+      window.removeEventListener('scroll', closeOnScroll, true)
+    }
+  }, [activeIssueVerdict?.issueId])
 
   useEffect(() => {
     if (!actionMenu) return
@@ -567,11 +677,102 @@ export default function App() {
   }, [actionMenu])
 
   const commitTopic = useCallback((nextTopic: Topic) => {
-    const updated = { ...nextTopic, updatedAt: new Date().toISOString() }
+    const collectedMinutes = collectTopicMinutes(nextTopic)
+    const updated: Topic = { ...nextTopic, minutes: collectedMinutes, updatedAt: new Date().toISOString() }
     topicsRef.current = topicsRef.current.map((topic) => topic.id === updated.id ? updated : topic)
     setTopics((current) => current.map((topic) => topic.id === updated.id ? updated : topic))
     void putTopic(updated)
   }, [])
+
+  function openTopicMinutes() {
+    const source = topicsRef.current.find((topic) => topic.id === activeTopic?.id)
+    if (!source) return
+    commitTopic(source)
+    setIssuesOpen(false)
+    setActiveIssueVerdict(null)
+    setMinutesOpen(true)
+  }
+
+  function openTopicIssues() {
+    const source = topicsRef.current.find((topic) => topic.id === activeTopic?.id)
+    if (!source) return
+    commitTopic(source)
+    setMinutesOpen(false)
+    setActiveIssueVerdict(null)
+    setIssuesOpen(true)
+  }
+
+  function openIssueVerdict(issueId: string, anchor?: HTMLElement) {
+    const rect = anchor?.getBoundingClientRect()
+    const width = Math.min(400, window.innerWidth - 24)
+    const left = rect ? Math.max(12, Math.min(window.innerWidth - width - 12, rect.left)) : Math.max(12, window.innerWidth - width - 24)
+    const below = rect ? rect.bottom + 10 : 90
+    const top = below + 420 <= window.innerHeight ? below : Math.max(12, (rect?.top || 510) - 430)
+    issueCursorRef.current = issueId
+    setActiveIssueVerdict({ issueId, top, left })
+  }
+
+  function locateIssue(issueId: string) {
+    const source = topicsRef.current.find((topic) => topic.id === activeTopic?.id)
+    const issue = source?.minutes?.issues.find((item) => item.id === issueId)
+    if (!source || !issue) return
+    issueCursorRef.current = issueId
+    setIssuesOpen(false)
+    setMinutesOpen(false)
+    setVoteIssuePickerOpen(false)
+    setActiveIssueVerdict(null)
+    window.setTimeout(() => {
+      const escapedId = CSS.escape(issueId)
+      const candidates = [...document.querySelectorAll<HTMLElement>(`[data-minutes-issue="${escapedId}"]`)].filter((element) => element.getClientRects().length > 0)
+      const target = candidates.find((element) => element.tagName === 'BUTTON') || candidates[0]
+      const issueNumber = source.minutes?.issues.findIndex((item) => item.id === issueId) || 0
+      if (!target) {
+        if (issue.roundId) scrollToSection(issue.roundId)
+        openIssueVerdict(issueId)
+        setNotice(`Q${issueNumber + 1} 未找到可定位的原文，但你仍可在这里直接裁决。`)
+        return
+      }
+      target.scrollIntoView({ behavior: 'instant', block: 'center' })
+      target.classList.add('source-located')
+      window.setTimeout(() => target.classList.remove('source-located'), 1600)
+      requestAnimationFrame(() => {
+        openIssueVerdict(issueId, target)
+        setNotice(`Q${issueNumber + 1} · ${issue.title}`)
+      })
+    }, 80)
+  }
+
+  function navigateIssue(direction: 1 | -1) {
+    const source = topicsRef.current.find((topic) => topic.id === activeTopic?.id)
+    const issues = source?.minutes?.issues.filter((issue) => issue.title.trim()) || []
+    if (!issues.some((issue) => issue.status !== 'decided')) {
+      setNotice(issues.length ? '所有问题都已裁决。' : '还没有待裁决问题。')
+      return
+    }
+    const currentIndex = issues.findIndex((issue) => issue.id === issueCursorRef.current)
+    let index = currentIndex < 0 ? (direction === 1 ? 0 : issues.length - 1) : currentIndex
+    if (currentIndex >= 0) {
+      for (let step = 0; step < issues.length; step += 1) {
+        index = (index + direction + issues.length) % issues.length
+        if (issues[index].status !== 'decided') break
+      }
+    }
+    if (issues[index].status === 'decided') {
+      index = issues.findIndex((issue) => issue.status !== 'decided')
+    }
+    locateIssue(issues[index].id)
+  }
+
+  async function saveTopicMinutes(minutes: TopicMinutes, successNotice = '会议纪要已保存到当前议题的本地记录。') {
+    const source = topicsRef.current.find((topic) => topic.id === activeTopic?.id)
+    if (!source) throw new Error('当前议题不存在，无法保存会议纪要。')
+    const collectedMinutes = collectTopicMinutes({ ...source, minutes })
+    const updated: Topic = { ...source, minutes: collectedMinutes, updatedAt: new Date().toISOString() }
+    await putTopic(updated)
+    topicsRef.current = topicsRef.current.map((topic) => topic.id === updated.id ? updated : topic)
+    setTopics((current) => current.map((topic) => topic.id === updated.id ? updated : topic))
+    setNotice(successNotice)
+  }
 
   useEffect(() => {
     const area = conversationAreaRef.current
@@ -594,7 +795,8 @@ export default function App() {
     let cancelled = false
     void (async () => {
       try {
-        let storedProjects = await listProjects()
+        const [storedTemplates, initialProjects] = await Promise.all([listCustomTemplates(), listProjects()])
+        let storedProjects = initialProjects
         if (!storedProjects.length) {
           const project = { ...createProject('我的项目'), id: 'project-default' }
           await putProject(project)
@@ -603,36 +805,20 @@ export default function App() {
         const fallbackProjectId = storedProjects[0].id
         let stored = (await listTopics()).map((topic) => normalizeTopic(topic, fallbackProjectId))
         if (!stored.length) {
-          let topic = createTopic(fallbackProjectId, 'default')
-          if (isExtension) {
-            const result = await sendExtensionMessage('AIBS_GET_STATE', { topicId: 'default' })
-            if (result.session?.rounds.length) {
-              topic.rounds = result.session.rounds
-              topic.title = result.session.rounds[0]?.prompt.slice(0, 36) || topic.title
-              topic = normalizeTopic(topic, fallbackProjectId)
-            }
-          }
+          const topic = createTopic(fallbackProjectId, 'default', '新话题', storedProjects[0].template)
           await putTopic(topic)
           stored = [topic]
         }
         stored = await Promise.all(stored.map(async (topic) => {
-          let recoveredTopic = topic
-          if (isExtension) {
-            try {
-              const state = await sendExtensionMessage('AIBS_GET_STATE', { topicId: topic.id })
-              recoveredTopic = mergeRecoveredRounds(topic, state.session)
-            } catch {
-              // Local history remains readable even when the background worker is unavailable.
-            }
-          }
-          const contextBrief = recoveredTopic.contextBrief
-          const migrated = { ...recoveredTopic, contextBrief }
-          await syncRoundEvents(migrated.id, migrated.rounds, contextBrief?.version || 0)
+          const contextBrief = topic.contextBrief
+          const migrated = { ...topic, contextBrief }
+          await syncRoundEvents(migrated, contextBrief?.version || 0)
           await putTopic(migrated)
           return migrated
         }))
         if (cancelled) return
         setProjects(storedProjects)
+        setCustomTemplates(storedTemplates)
         setTopics(stored)
         topicsRef.current = stored
         const preferred = localStorage.getItem('aibs-active-topic')
@@ -658,7 +844,7 @@ export default function App() {
       return
     }
     void listDiscussionEvents(activeTopic.id).then((events) => {
-      if (!cancelled) setDiscussionEvents(events)
+      if (!cancelled) setDiscussionEvents(normalizeDiscussionEvents(activeTopic, events))
     }).catch(() => {
       if (!cancelled) setNotice('本地讨论事件读取失败。')
     })
@@ -699,13 +885,38 @@ export default function App() {
     })
   }
 
-  function toggleReadingCard(roundId: string, agentId: AgentId, agentIds: AgentId[]) {
-    setReadingCards((current) => {
-      const entering = !current[`${roundId}-${agentId}`]
-      const next = { ...current }
-      agentIds.forEach((id) => { next[`${roundId}-${id}`] = entering && id === agentId })
-      return next
-    })
+  function toggleReadingCard(roundId: string, agentId: AgentId) {
+    const key = `${roundId}-${agentId}`
+    setReadingCards((current) => ({ ...current, [key]: !current[key] }))
+  }
+
+  function addComposerFiles(chosen: File[]) {
+    if (!chosen.length) return
+    const oversized = chosen.filter((file) => file.size > MAX_FILE_SIZE)
+    const valid = chosen.filter((file) => file.size <= MAX_FILE_SIZE)
+    const capacity = Math.max(0, MAX_ATTACHMENTS - files.length)
+    const accepted = valid.slice(0, capacity)
+    const overflow = valid.length - accepted.length
+    if (accepted.length) setFiles((current) => [...current, ...accepted].slice(0, MAX_ATTACHMENTS))
+    const messages: string[] = []
+    if (oversized.length) messages.push(`${oversized.map((file) => file.name).join('、')} 超过 8 MB，未添加。`)
+    if (overflow > 0) messages.push(`最多添加 ${MAX_ATTACHMENTS} 个附件，超出的 ${overflow} 个未添加。`)
+    if (messages.length) setNotice(messages.join(' '))
+  }
+
+  function handleComposerPaste(event: React.ClipboardEvent<HTMLTextAreaElement>) {
+    const images = Array.from(event.clipboardData.files).filter((file) => file.type.startsWith('image/'))
+    if (!images.length) return
+    const now = new Date()
+    const pad = (value: number) => String(value).padStart(2, '0')
+    const date = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`
+    const time = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
+    const screenshots = images.map((file, index) => new File([file], `截图-${date}-${time}${images.length > 1 ? `-${index + 1}` : ''}.png`, {
+      type: file.type || 'image/png',
+      lastModified: now.getTime(),
+    }))
+    addComposerFiles(screenshots)
+    if (!event.clipboardData.getData('text/plain')) event.preventDefault()
   }
 
   function updateMention(value: string, caret: number) {
@@ -744,14 +955,23 @@ export default function App() {
   }
 
   function annotationPrompt(annotation: QuoteAnnotation) {
-    const mention = `@${AGENTS[annotation.agentId].shortName} `
+    const mention = activeTopic ? `@${seatCodeForAgent(activeTopic, annotation.agentId)} ` : ''
     if (annotation.stance === 'agree') return `${mention}我对上述观点表示赞同。`
     if (annotation.stance === 'disagree') return `${mention}我对上述观点表示反对。`
+    if (annotation.stance === 'challenge') return `${mention}我对上述观点有疑问，请给出依据并回应我的质疑。`
     if (annotation.stance === 'note') return `${mention}${annotation.note.trim() || '请回应我的批注。'}`
     return ''
   }
 
   function handleQuoteToolAction(roundId: string, agentId: AgentId, action: QuoteToolAction, selection: AnswerSelection) {
+    if (action === 'branch') {
+      void createBranchTopic(roundId, agentId, selection)
+      return
+    }
+    if (action === 'followup' || action === 'explain' || action === 'verify') {
+      void deepenAnswer(roundId, agentId, action, selection)
+      return
+    }
     const now = new Date().toISOString()
     const sourceRound = activeTopic?.rounds.find((round) => round.id === roundId)
     const existing = (sourceRound?.annotations || []).find((item) =>
@@ -759,6 +979,8 @@ export default function App() {
       && item.quote === selection.quote
       && (item.prefix || '') === selection.prefix
       && (item.suffix || '') === selection.suffix
+      && (item.source || 'answer') === selection.source
+      && (item.supplementId || '') === (selection.supplementId || '')
     )
     const annotation: QuoteAnnotation = {
       id: existing?.id || `annotation-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -767,6 +989,8 @@ export default function App() {
       quote: selection.quote,
       prefix: selection.prefix,
       suffix: selection.suffix,
+      source: selection.source,
+      supplementId: selection.supplementId,
       stance: action === 'quote' && existing ? existing.stance : action,
       note: existing?.note || '',
       createdAt: existing?.createdAt || now,
@@ -780,7 +1004,7 @@ export default function App() {
       })
       return
     }
-    if (action === 'agree' || action === 'disagree') {
+    if (action === 'agree' || action === 'disagree' || action === 'challenge') {
       void persistAnnotation(annotation).then((saved) => {
         if (saved) setNotice(`已记录【I】的${QUOTE_STANCE_LABELS[action]}，仅保存在本地，未发送给 AI。`)
       })
@@ -799,7 +1023,7 @@ export default function App() {
     const updatedRound = { ...round, annotations }
     const updatedTopic = { ...source, rounds: source.rounds.map((item) => item.id === round.id ? updatedRound : item) }
     commitTopic(updatedTopic)
-    const events = await appendDiscussionEvents(source.id, createRoundEventDrafts(source.id, updatedRound, source.contextBrief?.version || 0).filter((event) => event.id === `${round.id}:annotation:${savedAnnotation.id}`))
+    const events = await appendDiscussionEvents(source.id, createRoundEventDrafts(source, updatedRound, source.contextBrief?.version || 0).filter((event) => event.id === `${round.id}:annotation:${savedAnnotation.id}`))
     setDiscussionEvents(events)
     return savedAnnotation
   }
@@ -863,27 +1087,124 @@ export default function App() {
     setReadingCards({})
   }
 
-  function changeStage(stage: DiscussionStage) {
+  function changeStage(stage: WorkMode) {
     if (!activeTopic || working || stage === currentStage) return
     commitTopic({ ...activeTopic, activeStage: stage })
     setNotice('')
     setMentionQuery(null)
   }
 
-  async function newTopic(projectId = activeProjectId || projects[0]?.id, title = '新话题') {
+  function returnToDiscussion(round: Round) {
+    const target = round.returnStage || 'debate'
+    changeStage(target)
+    setNotice(`已返回${target === 'think' ? '各抒己见（独立上下文）' : '自由辩论（共享上下文）'}。`)
+    composerInputRef.current?.focus()
+  }
+
+  async function newTopic(projectId = activeProjectId || projects[0]?.id, title = '新话题', projectTemplate?: ProjectTemplate) {
     if (working || !projectId) return
-    const topic = createTopic(projectId, undefined, title)
+    const template = projectTemplate || projects.find((project) => project.id === projectId)?.template
+    const topic = createTopic(projectId, undefined, title, template)
     await putTopic(topic)
     topicsRef.current = [topic, ...topicsRef.current]
     setTopics((current) => [topic, ...current])
     selectTopic(topic.id)
-    if (isExtension) void sendExtensionMessage('AIBS_NEW', { topicId: topic.id })
+  }
+
+  async function createBranchTopic(roundId: string, agentId: AgentId, selection: AnswerSelection) {
+    const parent = topicsRef.current.find((topic) => topic.id === activeTopic?.id)
+    const sourceRound = parent?.rounds.find((round) => round.id === roundId)
+    const quote = selection.quote.trim()
+    if (!parent || !sourceRound || !quote) return
+    const now = new Date().toISOString()
+    const singleLine = quote.replace(/\s+/g, ' ').trim()
+    const title = `${singleLine.slice(0, 36)}${singleLine.length > 36 ? '…' : ''}`
+    const branch = createTopic(parent.projectId, undefined, title)
+    const topic: Topic = {
+      ...branch,
+      selectedAgentIds: [...parent.selectedAgentIds],
+      seatOrder: [...(parent.seatOrder || parent.selectedAgentIds)],
+      seatRoles: { ...(parent.seatRoles || {}) },
+      seatNicknames: { ...(parent.seatNicknames || {}) },
+      seatSides: { ...(parent.seatSides || {}) },
+      recorderSeat: parent.recorderSeat,
+      activeStage: 'think',
+      moderatorEnabled: parent.moderatorEnabled,
+      parentTopicId: parent.id,
+      branchFrom: {
+        topicId: parent.id,
+        roundId,
+        agentId,
+        quote,
+        prefix: selection.prefix,
+        suffix: selection.suffix,
+        source: selection.source,
+        supplementId: selection.supplementId,
+      },
+    }
+    try {
+      await putTopic(topic)
+      topicsRef.current = [topic, ...topicsRef.current]
+      setTopics((current) => [topic, ...current])
+      selectTopic(topic.id)
+      setComposerQuotes([{
+        id: `annotation-${crypto.randomUUID()}`,
+        roundId,
+        agentId,
+        quote,
+        prefix: selection.prefix,
+        suffix: selection.suffix,
+        source: selection.source,
+        supplementId: selection.supplementId,
+        stance: 'quote',
+        note: '',
+        createdAt: now,
+        updatedAt: now,
+      }])
+      setNotice(`已从“${parent.title}”创建子话题，选中原文已带入输入框，尚未调用 AI。`)
+      requestAnimationFrame(() => composerInputRef.current?.focus())
+      } catch (error) {
+      setNotice(`创建子话题失败：${error instanceof Error ? error.message : '请稍后重试。'}`)
+    }
+  }
+
+  function openBranchSource() {
+    const source = activeTopic?.branchFrom
+    const parent = source && topicsRef.current.find((topic) => topic.id === source.topicId)
+    if (!source || !parent) {
+      setNotice('来源话题已不存在，当前分支和原文引用仍保留。')
+      return
+    }
+    selectTopic(parent.id)
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const target = document.getElementById(`${source.roundId}-${source.agentId}`)
+      target?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      target?.classList.add('source-located')
+      window.setTimeout(() => target?.classList.remove('source-located'), 1600)
+    }))
+  }
+
+  async function saveCustomProjectTemplate(template: ProjectTemplate) {
+    await putCustomTemplate(template)
+    setCustomTemplates((current) => {
+      const exists = current.some((item) => item.id === template.id)
+      return exists ? current.map((item) => item.id === template.id ? template : item) : [...current, template]
+    })
+    setNotice(`项目模板“${template.name}”已保存。`)
+  }
+
+  async function deleteCustomProjectTemplate(id: string) {
+    await removeCustomTemplate(id)
+    setCustomTemplates((current) => current.filter((template) => template.id !== id))
+    if (topicTemplateId === id) setTopicTemplateId(DEFAULT_PROJECT_TEMPLATE_ID)
+    setNotice('自定义模板已删除；已有项目仍保留原模板快照。')
   }
 
   function openNewTopicDialog(projectId?: string) {
     setTopicTitle('')
     setTopicProjectId(projectId || activeProjectId || projects[0]?.id || '__new__')
     setTopicProjectName('')
+    setTopicTemplateId(DEFAULT_PROJECT_TEMPLATE_ID)
     setNewTopicOpen(true)
   }
 
@@ -895,7 +1216,7 @@ export default function App() {
     if (topicProjectId === '__new__') {
       const name = topicProjectName.trim()
       if (!name) return
-      const project = createProject(name)
+      const project = createProject(name, selectedTopicTemplate)
       await putProject(project)
       setProjects((current) => sortProjects([...current, project]))
       projectId = project.id
@@ -904,7 +1225,7 @@ export default function App() {
     setNewTopicOpen(false)
     setTopicTitle('')
     setTopicProjectName('')
-    await newTopic(projectId, title || '新话题')
+    await newTopic(projectId, title || '新话题', createdProjectName ? selectedTopicTemplate : undefined)
     if (createdProjectName) setNotice(`已创建项目“${createdProjectName}”和新话题。`)
   }
 
@@ -1018,18 +1339,7 @@ export default function App() {
     commitTopic(nextTopic)
     await removeRoundEvents(round.id)
     setDiscussionEvents((current) => current.filter((event) => event.roundId !== round.id))
-    if (isExtension) {
-      const result = await sendExtensionMessage('AIBS_DELETE_ROUND', {
-        topicId: latest.id,
-        roundId: round.id,
-        prompt: round.prompt,
-        createdAt: round.createdAt,
-      })
-      if (!result.ok) setNotice(`本轮已从工作台删除；扩展记录清理失败：${result.error || '请稍后重试。'}`)
-      else setNotice('本轮记录已删除。')
-    } else {
-      setNotice('本轮记录已删除。')
-    }
+    setNotice('本轮记录已删除。')
   }
 
   async function deleteAnswer(round: Round, agentId: AgentId) {
@@ -1050,267 +1360,430 @@ export default function App() {
     setNotice(`${AGENTS[agentId].model} 的这条记录已删除，其他席位不受影响。`)
   }
 
-  function toggleAgent(agentId: AgentId) {
-    if (!activeTopic || working) return
-    const current = activeTopic.selectedAgentIds
-    const selected = current.includes(agentId) ? current.filter((id) => id !== agentId) : [...current, agentId]
+  function updateAgentMembership(agentId: AgentId, joining: boolean) {
+    const source = topicsRef.current.find((topic) => topic.id === activeTopic?.id)
+    if (!source) return false
+    const current = source.selectedAgentIds
+    const selected = joining ? [...new Set([...current, agentId])] : current.filter((id) => id !== agentId)
     if (!selected.length) {
       setNotice('至少保留一个参与回答的席位。')
+      return false
+    }
+    const seatOrder = source.seatOrder?.length ? [...source.seatOrder] : [...current]
+    const nextSeatOrder = seatOrder.includes(agentId) ? seatOrder : [...seatOrder, agentId]
+    const recorderStillPresent = selected.some((id) => seatCodeAt(nextSeatOrder.indexOf(id)) === source.recorderSeat)
+    const recorderSeat = recorderStillPresent ? source.recorderSeat : seatCodeAt(nextSeatOrder.indexOf(selected[0]))
+    const seatNicknames = { ...(source.seatNicknames || {}) }
+    if (joining) {
+      const code = seatCodeAt(nextSeatOrder.indexOf(agentId))
+      seatNicknames[code] ||= DEFAULT_AGENT_NICKNAMES[agentId] || AGENTS[agentId].model
+    }
+    commitTopic({ ...source, selectedAgentIds: selected, seatOrder: nextSeatOrder, recorderSeat, seatNicknames })
+    return true
+  }
+
+  function toggleAgent(agentId: AgentId) {
+    if (!activeTopic || working) return
+    const selected = activeTopic.selectedAgentIds.includes(agentId)
+    const availability = seatAvailabilityFor(agentId, providerConfigs[agentId], helperConnected, helperStatuses, manualReady)
+    if (selected && availability.status === 'ready') {
+      updateAgentMembership(agentId, false)
+      setNotice('')
       return
     }
-    setNotice('')
-    const seatOrder = activeTopic.seatOrder?.length ? activeTopic.seatOrder : [...current]
-    const nextSeatOrder = seatOrder.includes(agentId) ? seatOrder : [...seatOrder, agentId]
-    commitTopic({ ...activeTopic, selectedAgentIds: selected, seatOrder: nextSeatOrder })
+    if (availability.status === 'ready') {
+      updateAgentMembership(agentId, true)
+      setOnboardingAgentId(null)
+      setNotice(availability.source === 'helper' ? `已检测到 ${AGENTS[agentId].model} 的可提问对话框，席位已入会。` : '')
+      return
+    }
+    setOnboardingAgentId(agentId)
+    openAgent(agentId)
+    setNotice(`已打开 ${AGENTS[agentId].model} 官网，无需 API Key。请确认页面出现可输入、可提交的对话框；需要登录时再登录或注册，免登录可提问的页面无需登录。`, [agentId])
   }
 
-  function openSeatNicknames() {
+  useEffect(() => {
+    if (!onboardingAgentId) return
+    const availability = seatAvailabilityFor(onboardingAgentId, providerConfigs[onboardingAgentId], helperConnected, helperStatuses, manualReady)
+    if (availability.status !== 'ready' || availability.source === 'manual') return
+    if (updateAgentMembership(onboardingAgentId, true)) {
+      setNotice(`已检测到 ${AGENTS[onboardingAgentId].model} 的可提问对话框，席位已自动入会。`)
+      setOnboardingAgentId(null)
+    }
+  }, [onboardingAgentId, helperConnected, helperStatuses, providerConfigs, manualReady])
+
+  function confirmOnboardedSeat() {
+    if (!onboardingAgentId || helperConnected) return
+    const agentId = onboardingAgentId
+    confirmManually(agentId)
+    if (updateAgentMembership(agentId, true)) {
+      setOnboardingAgentId(null)
+      setNotice(`已根据你的确认将 ${AGENTS[agentId].model} 标记为可提问。未安装检测助手时，退出登录等页面变化无法自动同步。`, [agentId])
+    }
+  }
+
+  function openSeatConfig() {
     const latest = topicsRef.current.find((topic) => topic.id === activeTopic?.id)
     if (!latest || working) return
-    setNicknameDrafts({ ...DEFAULT_SEAT_NICKNAMES, ...latest.seatNicknames })
-    setNicknameOpen(true)
+    setSeatRoleDrafts({ ...(latest.seatRoles || {}) })
+    setSeatNicknameDrafts(Object.fromEntries(latest.selectedAgentIds.map((id) => {
+      const code = seatCodeForAgent(latest, id)
+      return [code, seatNickname(latest, code) || DEFAULT_AGENT_NICKNAMES[id] || AGENTS[id].model]
+    })))
+    setSeatSideDrafts(Object.fromEntries(latest.selectedAgentIds.map((id) => {
+      const code = seatCodeForAgent(latest, id)
+      return [code, seatSide(latest, code) || '']
+    })))
+    setSeatAgentDrafts(Object.fromEntries(latest.selectedAgentIds.map((id) => [seatCodeForAgent(latest, id), id])))
+    setRecorderDraft(latest.recorderSeat || seatCodeForAgent(latest, recorderAgentId(latest)))
+    setSeatConfigOpen(true)
   }
 
-  function saveSeatNicknames() {
+  function saveSeatConfig() {
     const latest = topicsRef.current.find((topic) => topic.id === activeTopic?.id)
     if (!latest) return
-    const seatNicknames = Object.fromEntries(PRESET_AGENTS.map((id) => [
-      id,
-      String(nicknameDrafts[id] || '').replace(/\s+/g, ' ').trim().slice(0, 12) || DEFAULT_SEAT_NICKNAMES[id],
-    ])) as Record<AgentId, string>
-    commitTopic({ ...latest, seatNicknames })
-    setNicknameOpen(false)
-    setNotice('席位昵称已保存，后续提问将使用昵称并隐藏真实模型名。')
-  }
-
-  async function diagnose() {
-    if (!activeTopic || diagnosing || working) return
-    setDiagnosing(true)
-    setNotice('正在检测所选席位的网页…')
-    let timeoutId = 0
-    try {
-      const timeout = new Promise<never>((_, reject) => {
-        timeoutId = window.setTimeout(() => reject(new Error('网页检测超时，已结束等待。请检查对应网页或暂时停用该席位。')), 15000)
-      })
-      const result = await Promise.race([
-        sendExtensionMessage('AIBS_DIAGNOSE', {
-          topicId: activeTopic.id,
-          agentIds: activeTopic.selectedAgentIds,
-        }),
-        timeout,
-      ])
-      if (result.results) {
-        setNotice(result.results.map((item) => `${AGENTS[item.agentId].shortName}：${item.ok ? '网页就绪' : item.error || '请检查登录状态'}`).join('\n'))
-      } else {
-        setNotice(result.error || '预览模式不连接真实网页。')
-      }
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : '网页检测失败，已结束等待。')
-    } finally {
-      if (timeoutId) window.clearTimeout(timeoutId)
-      setDiagnosing(false)
+    const codes = Object.keys(seatAgentDrafts).sort((a, b) => a.charCodeAt(0) - b.charCodeAt(0))
+    const selectedAgentIds = codes.map((code) => seatAgentDrafts[code])
+    if (!selectedAgentIds.length || new Set(selectedAgentIds).size !== selectedAgentIds.length) {
+      setNotice('每个席位必须选择不同的 AI。')
+      return
     }
+    const seatOrder = [...(latest.seatOrder || latest.selectedAgentIds)]
+    const deliveries = { ...(latest.deliveries || {}) }
+    for (const code of codes) {
+      const index = seatOrder.findIndex((_, seatIndex) => seatCodeAt(seatIndex) === code)
+      const oldId = seatOrder[index]
+      const newId = seatAgentDrafts[code]
+      if (!oldId || oldId === newId) continue
+      const existingIndex = seatOrder.indexOf(newId)
+      if (existingIndex >= 0 && existingIndex !== index) seatOrder[existingIndex] = oldId
+      seatOrder[index] = newId
+      delete deliveries[oldId]
+      delete deliveries[newId]
+    }
+    const currentSeatCodes = snapshotSeatCodes(latest)
+    const currentSeatSides = snapshotSeatSides(latest)
+    const rounds = latest.rounds.map((round) => ({
+      ...round,
+      seatCodes: { ...currentSeatCodes, ...round.seatCodes },
+      seatSides: { ...currentSeatSides, ...round.seatSides },
+    }))
+    const seatRoles = Object.fromEntries(Object.entries(seatRoleDrafts).map(([code, role]) => [code, role.replace(/\s+/g, ' ').trim().slice(0, 20)]).filter(([, role]) => role))
+    const seatNicknames = { ...(latest.seatNicknames || {}) }
+    const seatSides = { ...(latest.seatSides || {}) }
+    codes.forEach((code) => {
+      const agentId = seatAgentDrafts[code]
+      seatNicknames[code] = (seatNicknameDrafts[code] || '').replace(/[`\r\n]/g, '').trim().slice(0, 12) || DEFAULT_AGENT_NICKNAMES[agentId] || AGENTS[agentId].model
+      const side = seatSideDrafts[code]
+      if (side) seatSides[code] = side
+      else delete seatSides[code]
+    })
+    commitTopic({
+      ...latest,
+      selectedAgentIds,
+      seatOrder,
+      seatRoles,
+      seatNicknames,
+      seatSides,
+      recorderSeat: codes.includes(recorderDraft) ? recorderDraft : codes[0],
+      rounds,
+      deliveries,
+      chairmanId: undefined,
+    })
+    setSeatConfigOpen(false)
+    setNotice('席位昵称、角色、阵营和记录人已保存；换入的 AI 将接手对应席位职责与相关上下文。')
   }
 
   function formatRoundAnswers(round: Round) {
+    if (!activeTopic) return ''
     const answers = Object.entries(round.answers)
       .filter(([, answer]) => answer?.status === 'done')
-      .map(([id, answer]) => `#### ${AGENTS[id as AgentId].model}\n${answer?.text || '无回答'}`)
+      .map(([id, answer]) => {
+        const original = `#### 席位 ${seatCodeForAgent(activeTopic, id as AgentId, round)} · ${AGENTS[id as AgentId].model}\n${answer?.text || '无回答'}`
+        const supplements = (answer?.supplements || [])
+          .filter((item) => item.answer.status === 'done' && item.answer.text.trim())
+          .map((item) => `##### 单席${SUPPLEMENT_ACTIONS[item.kind].label}\n选中原文：${item.quote}\n${item.answer.text}`)
+        return [original, ...supplements].join('\n\n')
+      })
       .join('\n\n')
-    const quotes = (round.quotes || []).map((item) => `#### I · ${QUOTE_STANCE_LABELS[item.stance]} ${AGENTS[item.agentId].shortName}\n> ${item.quote}${item.note ? `\n\n批注：${item.note}` : ''}`).join('\n\n')
-    const annotations = (round.annotations || []).map((item) => `#### I · ${QUOTE_STANCE_LABELS[item.stance]} ${AGENTS[item.agentId].shortName} 的批注\n> ${item.quote}${item.note ? `\n\n${item.note}` : ''}`).join('\n\n')
-    return [quotes, annotations, answers, round.moderation ? `#### ${AGENTS[round.moderation.chairmanId].shortName} · 首席纪要\n${round.moderation.text}` : ''].filter(Boolean).join('\n\n')
+    const quotes = (round.quotes || []).map((item) => `#### I · ${QUOTE_STANCE_LABELS[item.stance]}【${seatCodeForAgent(activeTopic, item.agentId, round)}】\n> ${item.quote}${item.note ? `\n\n批注：${item.note}` : ''}`).join('\n\n')
+    const annotations = (round.annotations || []).map((item) => `#### I · ${QUOTE_STANCE_LABELS[item.stance]}【${seatCodeForAgent(activeTopic, item.agentId, round)}】的批注\n> ${item.quote}${item.note ? `\n\n${item.note}` : ''}`).join('\n\n')
+    return [quotes, annotations, answers, round.moderation ? `#### 记录人【${round.moderation.seatCode || seatCodeForAgent(activeTopic, round.moderation.chairmanId, round)}】纪要\n${round.moderation.text}` : ''].filter(Boolean).join('\n\n')
   }
 
-  async function waitForExtensionRound(topicId: string, requestId: string, onActive?: (round: Round) => void): Promise<ExtensionResult> {
-    let missingSince = 0
-    while (true) {
-      const state = await sendExtensionMessage('AIBS_GET_STATE', { topicId })
-      const activeRound = state.session?.activeRound
-      if (activeRound?.id === requestId) onActive?.(activeRound)
-      const finished = state.session?.rounds.find((round) => round.id === requestId)
-      if (finished) return { ok: Object.values(finished.answers).every((answer) => answer.status === 'done'), round: finished }
-      if (!activeRound) {
-        missingSince ||= Date.now()
-        if (Date.now() - missingSince > 10000) throw new Error('本轮讨论状态丢失，请检查本地记录。')
-      } else {
-        missingSince = 0
-      }
-      await new Promise((resolve) => setTimeout(resolve, 500))
+  function skipAgent(agentId: AgentId) {
+    const roundId = activeRoundIdRef.current
+    requestControllersRef.current.get(`${roundId}:${agentId}`)?.abort()
+    requestControllersRef.current.delete(`${roundId}:${agentId}`)
+    setNotice(`${agentSeatCode(agentId)} 已停止，其他席位继续。`)
+  }
+
+  function cancelCurrentRound() {
+    const prefix = `${activeRoundIdRef.current}:`
+    for (const [key, controller] of requestControllersRef.current) {
+      if (key.startsWith(prefix)) controller.abort()
     }
-  }
-
-  async function skipAgent(agentId: AgentId) {
-    if (!activeTopic) return
-    await sendExtensionMessage('AIBS_CANCEL', { topicId: activeTopic.id, agentId })
-    setNotice(`${AGENTS[agentId].shortName} 已移出本轮，其他席位继续。`)
-  }
-
-  async function cancelCurrentRound() {
-    if (!activeTopic) return
-    await sendExtensionMessage('AIBS_CANCEL', { topicId: activeTopic.id })
+    requestControllersRef.current.clear()
     setNotice('已结束本轮等待，已完成的回答保留。')
   }
 
   async function requestChiefBrief(source: Topic, materialRound: Round): Promise<{ brief: ContextBrief; synthesis: Synthesis }> {
-    const chairmanId = source.chairmanId && source.selectedAgentIds.includes(source.chairmanId) ? source.chairmanId : source.selectedAgentIds[0]
+    const recorderId = recorderAgentId(source)
+    const recorderSeat = source.recorderSeat || seatCodeForAgent(source, recorderId)
     const previousBrief = source.contextBrief?.authorId ? source.contextBrief : undefined
     const previousModeration = previousBrief
       ? undefined
       : [...source.rounds].reverse().find((round) => round.moderation)?.moderation
-    let synthesis: Synthesis
-    if (isExtension) {
-      const started = await sendExtensionMessage('AIBS_SYNTHESIZE', {
-        topicId: source.id,
-        prompt: buildDebateModerationPrompt(materialRound, previousBrief, previousModeration),
-        chairmanId,
-      })
-      if (!started.ok) throw new Error(started.error || '首席纪要未能启动。')
-      const result = started.round ? started : await waitForExtensionRound(source.id, started.roundId!)
-      const answer = result.round?.answers[chairmanId]
-      if (answer?.status !== 'done' || !answer.text.trim()) throw new Error(answer?.error || result.error || '首席没有返回有效纪要。')
-      synthesis = { chairmanId, text: answer.text, html: answer.html, createdAt: new Date().toISOString() }
-    } else {
-      await new Promise((resolve) => setTimeout(resolve, 500))
-      synthesis = mockModeration(materialRound, chairmanId)
-    }
+    const answer = await requestSeatAnswer(
+      buildDebateModerationPrompt(source, materialRound, previousBrief, previousModeration, projects.find((project) => project.id === source.projectId)?.template),
+      providerConfigs[recorderId],
+    )
+    if (answer.status !== 'done' || !answer.text.trim()) throw new Error(answer.error || '记录人没有返回有效纪要。')
+    const synthesis: Synthesis = { chairmanId: recorderId, seatCode: recorderSeat, text: answer.text, html: answer.html, createdAt: new Date().toISOString() }
     const brief: ContextBrief = {
       version: (previousBrief?.version || 0) + 1,
       text: synthesis.text,
       updatedAt: synthesis.createdAt,
       sourceRoundIds: [...new Set([...(previousBrief?.sourceRoundIds || []), materialRound.id])],
-      authorId: chairmanId,
+      authorId: recorderId,
+      authorSeat: recorderSeat,
     }
     return { brief, synthesis }
   }
 
-  async function reconcileRound(round: Round) {
-    const source = topicsRef.current.find((topic) => topic.id === activeTopic?.id)
-    if (!source || working || moderating) return
-    const completedAnswers = Object.values(round.answers).filter((answer) => answer?.status === 'done' && answer.text.trim())
-    if (completedAnswers.length < 2) return
-    const chairmanId = source.chairmanId && source.selectedAgentIds.includes(source.chairmanId) ? source.chairmanId : source.selectedAgentIds[0]
-    setModerating(true)
-    setNotice(`正在由首席 ${AGENTS[chairmanId].shortName} 整理本轮共识、分歧与可保留意见…`)
+  async function performBackgroundModeration(topicId: string, materialRound: Round) {
+    const source = topicsRef.current.find((topic) => topic.id === topicId)
+    if (!source) return
+    const chairmanId = recorderAgentId(source)
+    const recorderSeat = seatCodeForAgent(source, chairmanId)
+    setNotice(`记录人【${recorderSeat}】正在后台整理纪要，你可以继续开会。`)
     try {
-      const { brief, synthesis } = await requestChiefBrief(source, round)
-      const current = topicsRef.current.find((topic) => topic.id === source.id)
-      if (!current) return
-      const currentRound = current.rounds.find((item) => item.id === round.id) || round
+      const { brief, synthesis } = await requestChiefBrief(source, materialRound)
+      const current = topicsRef.current.find((topic) => topic.id === topicId)
+      const currentRound = current?.rounds.find((item) => item.id === materialRound.id)
+      if (!current || !currentRound) return
       const moderatedRound = { ...currentRound, moderation: synthesis }
-      const events = await appendDiscussionEvents(source.id, createRoundEventDrafts(source.id, moderatedRound, brief.version).filter((event) => event.id.endsWith(':moderation')))
-      setDiscussionEvents(events)
-      commitTopic({
+      const moderatedTopic = {
         ...current,
         contextBrief: brief,
         contextBriefError: undefined,
-        rounds: current.rounds.map((item) => item.id === round.id ? moderatedRound : item),
-      })
-      setNotice(`首席 ${AGENTS[chairmanId].shortName} 已完成求同存异，原文仍保留在各席卡片中。`)
+        rounds: current.rounds.map((item) => item.id === materialRound.id ? moderatedRound : item),
+      }
+      const moderationDrafts = createRoundEventDrafts(moderatedTopic, moderatedRound, brief.version).filter((event) => event.id.endsWith(':moderation'))
+      const events = await appendDiscussionEvents(topicId, moderationDrafts)
+      setDiscussionEvents(events)
+      commitTopic(moderatedTopic)
+      setNotice(`记录人【${recorderSeat}】已在后台更新会议纪要；你可以继续提问或发起表决。`)
     } catch (error) {
-      setNotice(`求同存异失败：${error instanceof Error ? error.message : '请稍后重试。'}`)
-    } finally {
-      setModerating(false)
+      setNotice(`记录人后台整理失败：${error instanceof Error ? error.message : '请稍后重试。'} 本轮回答已保存，会议可以继续。`)
     }
   }
 
-  async function ask() {
-    if (!activeTopic || working || !prompt.trim()) return
-    const topicId = activeTopic.id
-    const stage = currentStage
-    const question = prompt.trim()
-    const quotes = composerQuotes
-    const questionForAgents = formatQuotedQuestion(question, quotes)
-    const mentionedAgents = resolveMentionedAgents(question, activeTopic.selectedAgentIds)
-    const selected = stage === 'vote' ? activeTopic.selectedAgentIds : mentionedAgents || activeTopic.selectedAgentIds
+  function queueBackgroundModeration(topicId: string, materialRound: Round): Promise<void> {
+    const jobKey = `${topicId}:${materialRound.id}`
+    const existing = moderationQueuesRef.current.get(topicId)
+    if (moderationPendingJobsRef.current.has(jobKey)) return existing || Promise.resolve()
+    moderationPendingJobsRef.current.add(jobKey)
+    setModeratingRoundIds((current) => current.includes(materialRound.id) ? current : [...current, materialRound.id])
+    const previous = existing || Promise.resolve()
+    const task = previous.catch(() => {}).then(() => performBackgroundModeration(topicId, materialRound))
+    moderationQueuesRef.current.set(topicId, task)
+    void task.finally(() => {
+      moderationPendingJobsRef.current.delete(jobKey)
+      setModeratingRoundIds((current) => current.filter((id) => id !== materialRound.id))
+      if (moderationQueuesRef.current.get(topicId) === task) moderationQueuesRef.current.delete(topicId)
+    }).catch(() => {})
+    return task
+  }
+
+  async function performRoundComparison(topicId: string, materialRound: Round) {
+    const source = topicsRef.current.find((topic) => topic.id === topicId)
+    if (!source) return
+    const recorderId = recorderAgentId(source)
+    const recorderSeat = source.recorderSeat || seatCodeForAgent(source, recorderId)
+    const answer = await requestSeatAnswer(buildRoundComparisonPrompt(source, materialRound), providerConfigs[recorderId])
+    if (answer.status !== 'done' || !answer.text.trim()) throw new Error(answer.error || '记录人没有返回有效对照。')
+    const comparison: Synthesis = { chairmanId: recorderId, seatCode: recorderSeat, text: answer.text, html: answer.html, createdAt: new Date().toISOString() }
+    const current = topicsRef.current.find((topic) => topic.id === topicId)
+    const currentRound = current?.rounds.find((item) => item.id === materialRound.id)
+    if (!current || !currentRound) return
+    commitTopic({
+      ...current,
+      rounds: current.rounds.map((item) => item.id === materialRound.id ? { ...item, comparison } : item),
+    })
+    setNotice(`记录人【${recorderSeat}】已生成本轮观点对照；其中的待裁决项已汇入会议纪要问题列表。`)
+  }
+
+  async function reconcileRound(round: Round) {
+    const source = topicsRef.current.find((topic) => topic.id === activeTopic?.id)
+    if (!source || working || comparisonPendingJobsRef.current.has(`${source.id}:${round.id}`)) return
+    const completedAnswers = Object.values(round.answers).filter((answer) => answer?.status === 'done' && answer.text.trim())
+    if (completedAnswers.length < 2) return
+    const jobKey = `${source.id}:${round.id}`
+    comparisonPendingJobsRef.current.add(jobKey)
+    setComparingRoundIds((current) => [...current, round.id])
+    setNotice('记录人正在后台整理观点对照，你可以继续开会。')
+    try {
+      await performRoundComparison(source.id, round)
+    } catch (error) {
+      setNotice(`求同存异整理失败：${error instanceof Error ? error.message : '请稍后重试。'} 原回答和会议纪要均已保留。`)
+    } finally {
+      comparisonPendingJobsRef.current.delete(jobKey)
+      setComparingRoundIds((current) => current.filter((id) => id !== round.id))
+    }
+  }
+
+  function saveInlineIssueVerdict(issueId: string, verdict: UserVerdict) {
+    const source = topicsRef.current.find((topic) => topic.id === activeTopic?.id)
+    const issue = source?.minutes?.issues.find((item) => item.id === issueId)
+    if (!source || !issue) return
+    commitTopic({
+      ...source,
+      minutes: patchTopicMinutesIssue(source, issueId, { status: 'decided', verdict }),
+    })
+    setNotice(`Q${(source.minutes?.issues.findIndex((item) => item.id === issueId) || 0) + 1} 已裁决：${VERDICT_DECISION_LABELS[verdict.decision]}。结果已同步到会议纪要。`)
+  }
+
+  async function handleMinutesIssueVote(issueId: string) {
+    const source = topicsRef.current.find((topic) => topic.id === activeTopic?.id)
+    const issue = source?.minutes?.issues.find((item) => item.id === issueId)
+    if (!source || !issue || working) return
+    setMinutesOpen(false)
+    setIssuesOpen(false)
+    setActiveIssueVerdict(null)
+    setVoteIssuePickerOpen(false)
+    if (issue.voteRoundId) {
+      scrollToSection(issue.voteRoundId)
+      return
+    }
+    await ask({ issueId })
+    const voteRoundId = topicsRef.current.find((topic) => topic.id === source.id)?.minutes?.issues.find((item) => item.id === issueId)?.voteRoundId
+    if (voteRoundId) scrollToSection(voteRoundId)
+  }
+
+  async function ask(options: { issueId?: string } = {}) {
+    const startingTopic = topicsRef.current.find((topic) => topic.id === activeTopic?.id)
+    if (!startingTopic || working) return
+    const voteCommand = options.issueId ? null : prompt.trim().match(/^\/投票表决(?:\s+(?:Q)?(\d+))?$/i)
+    if (voteCommand) {
+      setPrompt('')
+      setMentionQuery(null)
+      setNotice('')
+      const issueNumber = voteCommand[1] ? Number(voteCommand[1]) : 0
+      const issue = issueNumber ? startingTopic.minutes?.issues[issueNumber - 1] : undefined
+      if (issueNumber) {
+        if (issue) await handleMinutesIssueVote(issue.id)
+        else setNotice(`问题 Q${issueNumber} 不存在，请输入“/投票表决”从列表中选择。`)
+      } else {
+        setVoteIssuePickerOpen(true)
+      }
+      return
+    }
+    const minutesIssue = options.issueId ? startingTopic.minutes?.issues.find((issue) => issue.id === options.issueId) : undefined
+    if ((options.issueId && !minutesIssue) || (!minutesIssue && !prompt.trim() && !files.length)) return
+    const topicId = startingTopic.id
+    const stage: DiscussionStage = minutesIssue ? 'vote' : currentStage
+    const question = minutesIssue?.title.trim() || prompt.trim() || (files.some((file) => file.type.startsWith('image/')) ? '请分析这张截图。' : '请分析这些附件。')
+    const quotes = minutesIssue ? [] : composerQuotes
+    const questionForAgents = formatQuotedQuestion(question, quotes, startingTopic)
+    const mentionedAgents = resolveMentionedAgents(question, startingTopic.selectedAgentIds, startingTopic)
+    const selected = stage === 'vote' ? startingTopic.selectedAgentIds : mentionedAgents || startingTopic.selectedAgentIds
+    const unavailable = selected.filter((id) => seatAvailabilityFor(id, providerConfigs[id], helperConnected, helperStatuses, manualReady).status !== 'ready')
+    if (unavailable.length) {
+      const first = unavailable[0]
+      setOnboardingAgentId(first)
+      openAgent(first)
+      setNotice(`${unavailable.map((id) => AGENTS[id].model).join('、')} 尚未确认可提问，本轮未发送。请在原网页确认出现可输入、可提交的对话框；未登录但可提问也可以。`, unavailable)
+      return
+    }
     setSending(true)
     setMentionQuery(null)
     setNotice('')
     const localRoundId = `local-${Date.now()}`
     let currentUserSeq = 0
     try {
-      const attachmentPayloads = await Promise.all(files.map(fileToPayload))
+      const attachmentPayloads = minutesIssue ? [] : await Promise.all(files.map(fileToPayload))
       const localRound: Round = {
         id: localRoundId,
         prompt: question,
         quotes,
         createdAt: new Date().toISOString(),
+        seatCodes: snapshotSeatCodes(startingTopic),
+        seatSides: snapshotSeatSides(startingTopic),
         stage,
-        attachments: files.map((file) => ({ name: file.name, type: file.type, size: file.size })),
+        attachments: minutesIssue ? [] : files.map((file) => ({ name: file.name, type: file.type, size: file.size })),
+        minutesIssueId: minutesIssue?.id,
+        returnStage: minutesIssue ? currentStage : undefined,
         answers: Object.fromEntries(selected.map((id) => [id, emptyAnswer('running')])) as Round['answers'],
       }
       const source = topicsRef.current.find((topic) => topic.id === topicId)!
-      let contextBrief = source.contextBrief
-      if (stage !== 'think' && (!contextBrief?.authorId || source.contextBriefError)) {
-        const chairmanId = source.chairmanId && source.selectedAgentIds.includes(source.chairmanId) ? source.chairmanId : source.selectedAgentIds[0]
-        setModerating(true)
-        setNotice(`正在由首席 ${AGENTS[chairmanId].shortName} 整理共享纪要，完成后才会发送本轮问题…`)
-        try {
-          const materialRound = [...source.rounds].reverse().find((round) => round.moderation || Object.values(round.answers).some((answer) => answer?.status === 'done' && answer.text)) || localRound
-          const { brief } = await requestChiefBrief(source, materialRound)
-          contextBrief = brief
-          commitTopic({ ...source, contextBrief, contextBriefError: undefined })
-        } catch (error) {
-          const message = error instanceof Error ? error.message : '首席纪要整理失败。'
-          commitTopic({ ...source, contextBrief, contextBriefError: message })
-          throw new Error(`首席纪要未准备好，本轮未向其他席位发送：${message}`)
-        } finally {
-          setModerating(false)
-        }
-      }
-      const optimisticTopic: Topic = {
+      const sourceWithIssue = minutesIssue ? {
         ...source,
-        contextBrief,
+        activeStage: currentStage,
+        minutes: patchTopicMinutesIssue(source, minutesIssue.id, { status: 'pending-vote', voteRoundId: localRoundId }),
+      } : source
+      if (minutesIssue) commitTopic(sourceWithIssue)
+      let contextBrief = sourceWithIssue.contextBrief
+      if (stage !== 'think' && !contextBrief?.authorId && providerConfigs[recorderAgentId(sourceWithIssue)].mode === 'api') {
+        const materialRound = [...sourceWithIssue.rounds].reverse().find((round) => round.moderation || Object.values(round.answers).some((answer) => answer?.status === 'done' && answer.text))
+        if (materialRound) void queueBackgroundModeration(topicId, materialRound)
+      }
+      const latestSource = topicsRef.current.find((topic) => topic.id === topicId) || sourceWithIssue
+      const outgoingBrief = latestSource.contextBrief?.authorId ? latestSource.contextBrief : contextBrief
+      const optimisticTopic: Topic = {
+        ...latestSource,
+        contextBrief: outgoingBrief,
         contextBriefError: undefined,
-        activeStage: stage,
-        title: source.rounds.length || source.title !== '新话题' ? source.title : question.slice(0, 36),
-        rounds: [...source.rounds, localRound],
+        activeStage: currentStage,
+        title: latestSource.rounds.length || latestSource.title !== '新话题' ? latestSource.title : question.slice(0, 36),
+        rounds: [...latestSource.rounds, localRound],
       }
       commitTopic(optimisticTopic)
-      const [userDraft] = createRoundEventDrafts(topicId, localRound, contextBrief?.version || 0)
+      const [userDraft] = createRoundEventDrafts(optimisticTopic, localRound, outgoingBrief?.version || 0)
       let events = await appendDiscussionEvents(topicId, [userDraft])
       setDiscussionEvents(events)
       const currentUserEvent = events.find((event) => event.id === userDraft.id)
       if (!currentUserEvent) throw new Error('本轮用户发言未能写入本地事件记录。')
       currentUserSeq = currentUserEvent.seq
       const packets: Partial<Record<AgentId, ContextPacket>> = {}
-      Object.assign(packets, buildContextPackets({ ...optimisticTopic, contextBrief }, questionForAgents, selected, events, currentUserEvent))
+      Object.assign(packets, buildContextPackets({ ...optimisticTopic, contextBrief: outgoingBrief }, questionForAgents, selected, events, currentUserEvent, activeProject?.template))
       const promptByAgent = Object.fromEntries(selected.map((id) => [id, packets[id]?.prompt || questionForAgents]))
-      let result: ExtensionResult
-      if (isExtension) {
-        const started = await sendExtensionMessage('AIBS_ASK', {
-          topicId,
-          prompt: questionForAgents,
-          promptByAgent,
-          agentIds: selected,
-          mentionSource: question,
-          attachments: attachmentPayloads,
-        })
-        if (!started.ok) throw new Error(started.error || '本轮讨论未能启动。')
-        result = started.round ? started : await waitForExtensionRound(topicId, started.roundId!, (activeRound) => {
+      activeRoundIdRef.current = localRoundId
+      const result = await runWebDiscussion({
+        prompt: questionForAgents,
+        promptByAgent,
+        agentIds: selected,
+        attachments: attachmentPayloads,
+        configs: providerConfigs,
+        registerController: (agentId, controller) => {
+          requestControllersRef.current.set(`${localRoundId}:${agentId}`, controller)
+        },
+        onAnswer: (agentId, answer) => {
+          requestControllersRef.current.delete(`${localRoundId}:${agentId}`)
           const latestTopic = topicsRef.current.find((topic) => topic.id === topicId)
           if (!latestTopic?.rounds.some((round) => round.id === localRoundId)) return
           commitTopic({
             ...latestTopic,
             rounds: latestTopic.rounds.map((round) => round.id === localRoundId
-              ? { ...round, answers: { ...round.answers, ...activeRound.answers } }
+              ? { ...round, answers: { ...round.answers, [agentId]: answer } }
               : round),
           })
-        })
-      } else {
-        await new Promise((resolve) => setTimeout(resolve, 900))
-        result = { ok: true, round: mockDiscussion(questionForAgents, selected, stage) }
-      }
+        },
+      })
       if (!result.round) throw new Error(result.error || '本轮讨论没有返回结果。')
       const latest = topicsRef.current.find((topic) => topic.id === topicId)!
-      const returnedRound: Round = { ...result.round, id: localRoundId, prompt: question, quotes, stage, attachments: localRound.attachments }
+      const returnedRound: Round = { ...result.round, id: localRoundId, prompt: question, quotes, stage, seatCodes: localRound.seatCodes, seatSides: localRound.seatSides, attachments: localRound.attachments, minutesIssueId: localRound.minutesIssueId, returnStage: localRound.returnStage }
       const rounds = latest.rounds.map((round) => round.id === localRoundId ? returnedRound : round)
       const finalizedTopic = { ...latest, rounds }
       const finalBrief = latest.contextBrief
-      const answerDrafts = createRoundEventDrafts(topicId, returnedRound, finalBrief?.version || 0, new Date().toISOString()).filter((event) => event.actorType === 'agent')
+      const answerDrafts = createRoundEventDrafts(finalizedTopic, returnedRound, finalBrief?.version || 0, new Date().toISOString()).filter((event) => event.actorType === 'agent')
       events = await appendDiscussionEvents(topicId, answerDrafts)
       setDiscussionEvents(events)
-      const deliveries = { ...latest.deliveries }
+      const currentAfterAnswers = topicsRef.current.find((topic) => topic.id === topicId) || finalizedTopic
+      const completedRound = currentAfterAnswers.rounds.find((round) => round.id === localRoundId)?.moderation
+        ? { ...returnedRound, moderation: currentAfterAnswers.rounds.find((round) => round.id === localRoundId)!.moderation }
+        : returnedRound
+      const deliveries = { ...currentAfterAnswers.deliveries }
       for (const id of selected) {
         if (returnedRound.answers[id]?.status !== 'done') continue
         deliveries[id] = {
@@ -1321,38 +1794,35 @@ export default function App() {
           updatedAt: new Date().toISOString(),
         }
       }
-      commitTopic({ ...finalizedTopic, contextBrief: finalBrief, deliveries })
-      let moderationError = ''
+      commitTopic({
+        ...currentAfterAnswers,
+        deliveries,
+        rounds: currentAfterAnswers.rounds.map((round) => round.id === localRoundId ? completedRound : round),
+      })
       const answeredAgentIds = selected.filter((id) => returnedRound.answers[id]?.status === 'done')
-      const shouldModerate = stage === 'debate' && answeredAgentIds.length > 0
-      if (shouldModerate) {
-        const chiefSource = topicsRef.current.find((topic) => topic.id === topicId)!
-        const chairmanId = chiefSource.chairmanId && chiefSource.selectedAgentIds.includes(chiefSource.chairmanId) ? chiefSource.chairmanId : chiefSource.selectedAgentIds[0]
-        setModerating(true)
-        setNotice(`各方回答已收回，正在由首席 ${AGENTS[chairmanId].shortName} 更新共享纪要…`)
-        try {
-          const { brief: moderatedBrief, synthesis: moderation } = await requestChiefBrief(chiefSource, returnedRound)
-          const moderatedRound = { ...returnedRound, moderation }
-          const moderatedTopic = { ...finalizedTopic, contextBrief: moderatedBrief, contextBriefError: undefined, rounds: rounds.map((round) => round.id === localRoundId ? moderatedRound : round) }
-          const moderationDrafts = createRoundEventDrafts(topicId, moderatedRound, moderatedBrief.version).filter((event) => event.id.endsWith(':moderation'))
-          events = await appendDiscussionEvents(topicId, moderationDrafts)
-          setDiscussionEvents(events)
-          commitTopic({ ...moderatedTopic, deliveries })
-        } catch (error) {
-          moderationError = `各方回答已保存，但首席纪要更新失败：${error instanceof Error ? error.message : '请稍后重试。'}`
-          const current = topicsRef.current.find((topic) => topic.id === topicId)
-          if (current) commitTopic({ ...current, contextBriefError: moderationError })
-        } finally {
-          setModerating(false)
-        }
+      if (minutesIssue) {
+        const current = topicsRef.current.find((topic) => topic.id === topicId)
+        if (current) commitTopic({
+          ...current,
+          minutes: patchTopicMinutesIssue(current, minutesIssue.id, { status: answeredAgentIds.length ? 'pending-verdict' : 'pending-vote', voteRoundId: localRoundId }),
+        })
       }
-      if (moderationError) setNotice(moderationError)
-      else if (!result.ok) setNotice('部分席位未成功回答；失败席位的上下文位置未推进，可在其卡片中查看原因。')
-      else setNotice(isExtension ? (shouldModerate ? '各方回答与首席共享纪要已保存；是否继续辩论或发起投票由你决定。' : '本轮原文与上下文进度已保存，可继续提问或切换模式。') : '以下为模拟回答，未连接真实 AI；真实提问请使用 AI头脑风暴扩展工作台。')
-      setPrompt('')
-      setComposerQuotes([])
-      setAnnotationDraft(null)
-      setFiles([])
+      const shouldModerate = answeredAgentIds.length > 0 && providerConfigs[recorderAgentId(currentAfterAnswers)].mode === 'api'
+      if (shouldModerate) void queueBackgroundModeration(topicId, returnedRound)
+      if (!result.ok) {
+        const pendingManual = selected.filter((id) => providerConfigs[id].mode === 'manual' && returnedRound.answers[id]?.status !== 'done').length
+        setNotice(`已完成 ${answeredAgentIds.length}/${selected.length} 个席位。${pendingManual ? `${pendingManual} 个手动席位等待录入回答；` : ''}其余失败席位可查看原因并单独重试。`)
+      } else {
+        setNotice(shouldModerate
+          ? `${minutesIssue ? '该问题的选票' : '各方回答'}已保存，记录人正在后台整理；你可以继续开会。`
+          : '本轮原文与上下文进度已保存，可继续提问或切换模式。')
+      }
+      if (!minutesIssue) {
+        setPrompt('')
+        setComposerQuotes([])
+        setAnnotationDraft(null)
+        setFiles([])
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : '发送失败，请稍后重试。'
       setNotice(message)
@@ -1367,7 +1837,7 @@ export default function App() {
         })
       }
     } finally {
-      setModerating(false)
+      activeRoundIdRef.current = ''
       setSending(false)
     }
   }
@@ -1397,35 +1867,29 @@ export default function App() {
 
     setRetryingKey(retryKey)
     setNotice(followUp
-      ? `正在补问 ${AGENTS[agentId].shortName}，其他席位不受影响…`
-      : `正在只重新询问 ${AGENTS[agentId].shortName}，其他席位不受影响…`)
+      ? `正在补问 ${agentSeatCode(agentId)}，其他席位不受影响…`
+      : `正在只重新询问 ${agentSeatCode(agentId)}，其他席位不受影响…`)
     updateAnswer(emptyAnswer('running'))
     try {
-      const previousEvents = await listDiscussionEvents(topicId)
+      const previousEvents = normalizeDiscussionEvents(source, await listDiscussionEvents(topicId))
       const currentUserEvent = previousEvents.find((event) => event.id === `${round.id}:user`)
         || previousEvents.find((event) => event.roundId === round.id && event.actorType === 'user')
+      const sourceTemplate = projects.find((project) => project.id === source.projectId)?.template
       const packet = currentUserEvent
-        ? buildContextPackets(source, sourcePrompt, [agentId], previousEvents, currentUserEvent)[agentId]
+        ? buildContextPackets(source, sourcePrompt, [agentId], previousEvents, currentUserEvent, sourceTemplate)[agentId]
         : undefined
-      let result: ExtensionResult
-      if (isExtension) {
-        const started = await sendExtensionMessage('AIBS_ASK', {
-          topicId,
-          prompt: sourcePrompt,
-          promptByAgent: { [agentId]: packet?.prompt || sourcePrompt },
-          agentIds: [agentId],
-          mentionSource: `@${AGENTS[agentId].shortName}`,
-          attachments: [],
-        })
-        if (!started.ok) throw new Error(started.error || `${actionLabel}未能启动。`)
-        result = started.round ? started : await waitForExtensionRound(topicId, started.roundId!, (activeRound) => {
-          const activeAnswer = activeRound.answers[agentId]
-          if (activeAnswer) updateAnswer(activeAnswer)
-        })
-      } else {
-        await new Promise((resolve) => setTimeout(resolve, 600))
-        result = { ok: true, round: mockDiscussion(sourcePrompt, [agentId], normalizeDiscussionStage(sourceRound.stage)) }
-      }
+      activeRoundIdRef.current = round.id
+      const result = await runWebDiscussion({
+        prompt: sourcePrompt,
+        promptByAgent: { [agentId]: packet?.prompt || sourcePrompt },
+        agentIds: [agentId],
+        configs: providerConfigs,
+        registerController: (id, controller) => requestControllersRef.current.set(`${round.id}:${id}`, controller),
+        onAnswer: (id, activeAnswer) => {
+          requestControllersRef.current.delete(`${round.id}:${id}`)
+          if (id === agentId) updateAnswer(activeAnswer)
+        },
+      })
       const answer = result.round?.answers[agentId]
       if (!answer) throw new Error(result.error || `这次${actionLabel}没有返回结果。`)
 
@@ -1437,7 +1901,7 @@ export default function App() {
         ...latest,
         rounds: latest.rounds.map((item) => item.id === round.id ? nextRound : item),
       }
-      const answerDraft = createRoundEventDrafts(topicId, nextRound, latest.contextBrief?.version || 0, new Date().toISOString())
+      const answerDraft = createRoundEventDrafts(nextTopic, nextRound, latest.contextBrief?.version || 0, new Date().toISOString())
         .find((event) => event.id === retryKey)
       const events = await appendDiscussionEvents(topicId, answerDraft ? [answerDraft] : [])
       setDiscussionEvents(events)
@@ -1452,51 +1916,116 @@ export default function App() {
         }
       }
       commitTopic({ ...nextTopic, deliveries })
-      let followUpModerationError = ''
-      if (followUp && answer.status === 'done' && normalizeDiscussionStage(nextRound.stage) === 'debate') {
-        const chiefSource = topicsRef.current.find((topic) => topic.id === topicId)!
-        const chairmanId = chiefSource.chairmanId && chiefSource.selectedAgentIds.includes(chiefSource.chairmanId) ? chiefSource.chairmanId : chiefSource.selectedAgentIds[0]
-        setModerating(true)
-        setNotice(`补问回答已保存，正在由首席 ${AGENTS[chairmanId].shortName} 把新观点纳入共享纪要…`)
-        try {
-          const { brief: moderatedBrief, synthesis: moderation } = await requestChiefBrief(chiefSource, nextRound)
-          const current = topicsRef.current.find((topic) => topic.id === topicId)
-          if (!current) return
-          const currentRound = current.rounds.find((item) => item.id === round.id) || nextRound
-          const moderatedRound = { ...currentRound, moderation }
-          const moderatedTopic = {
-            ...current,
-            contextBrief: moderatedBrief,
-            contextBriefError: undefined,
-            rounds: current.rounds.map((item) => item.id === round.id ? moderatedRound : item),
-          }
-          const moderationDrafts = createRoundEventDrafts(topicId, moderatedRound, moderatedBrief.version).filter((event) => event.id.endsWith(':moderation'))
-          const moderatedEvents = await appendDiscussionEvents(topicId, moderationDrafts)
-          setDiscussionEvents(moderatedEvents)
-          commitTopic(moderatedTopic)
-        } catch (error) {
-          followUpModerationError = `补问回答已保存，但首席纪要更新失败：${error instanceof Error ? error.message : '请稍后重试。'}`
-          const current = topicsRef.current.find((topic) => topic.id === topicId)
-          if (current) commitTopic({ ...current, contextBriefError: followUpModerationError })
-        } finally {
-          setModerating(false)
-        }
-      }
-      if (followUpModerationError) setNotice(followUpModerationError)
-      else setNotice(answer.status === 'done'
+      const shouldModerateFollowUp = followUp && answer.status === 'done' && normalizeDiscussionStage(nextRound.stage) === 'debate' && providerConfigs[recorderAgentId(nextTopic)].mode === 'api'
+      if (shouldModerateFollowUp) void queueBackgroundModeration(topicId, nextRound)
+      setNotice(answer.status === 'done'
         ? followUp
-          ? normalizeDiscussionStage(nextRound.stage) === 'debate'
-            ? `${AGENTS[agentId].shortName} 的补问回答与首席新版共享纪要已保存到本轮。`
-            : `${AGENTS[agentId].shortName} 的补问回答已加入本轮，其他席位未重新提问。`
-          : `${AGENTS[agentId].shortName} 的重试回答已更新到原卡片，其他席位未重新提问。`
-        : `${AGENTS[agentId].shortName} ${actionLabel}仍未成功：${answer.error || '请检查原网页。'}`)
+          ? shouldModerateFollowUp
+            ? `${agentSeatCode(agentId)} 的补问回答已保存，记录人正在后台纳入新观点；你可以继续开会。`
+            : `${agentSeatCode(agentId)} 的补问回答已加入本轮，其他席位未重新提问。`
+          : `${agentSeatCode(agentId)} 的重试回答已更新到原卡片，其他席位未重新提问。`
+        : `${agentSeatCode(agentId)} ${actionLabel}仍未成功：${answer.error || '请检查模型连接。'}`)
     } catch (error) {
-      const message = error instanceof Error ? error.message : `${actionLabel}失败，请检查原网页。`
+      const message = error instanceof Error ? error.message : `${actionLabel}失败，请检查模型连接。`
       updateAnswer({ ...emptyAnswer('error'), error: message })
-      setNotice(`${AGENTS[agentId].shortName} ${actionLabel}失败：${message}`)
+      setNotice(`${agentSeatCode(agentId)} ${actionLabel}失败：${message}`)
     } finally {
+      activeRoundIdRef.current = ''
       setRetryingKey('')
     }
+  }
+
+  async function deepenAnswer(roundId: string, agentId: AgentId, kind: AnswerSupplementKind, selectedText: { quote: string }, existingSupplementId = '') {
+    const key = `${roundId}:${agentId}`
+    const sourceTopic = topicsRef.current.find((topic) => topic.id === activeTopic?.id)
+    const sourceRound = sourceTopic?.rounds.find((round) => round.id === roundId)
+    const originalAnswer = sourceRound?.answers[agentId]
+    if (!sourceTopic || !sourceRound || !originalAnswer || !selectedText.quote.trim()) return
+    if (deepeningKeys.includes(key)) {
+      setNotice(`${agentSeatCode(agentId)} 正在完成上一条单席补充，请稍候。`)
+      return
+    }
+    const action = SUPPLEMENT_ACTIONS[kind]
+    const topicId = sourceTopic.id
+    const now = new Date().toISOString()
+    const previous = originalAnswer.supplements?.find((item) => item.id === existingSupplementId)
+    const supplement: AnswerSupplement = previous ? {
+      ...previous,
+      answer: { ...emptyAnswer('running'), text: previous.answer.text, html: previous.answer.html },
+      updatedAt: now,
+    } : {
+      id: `supplement-${crypto.randomUUID()}`,
+      kind,
+      quote: selectedText.quote.trim(),
+      instruction: action.instruction,
+      answer: emptyAnswer('running'),
+      createdAt: now,
+      updatedAt: now,
+    }
+
+    const updateSupplement = (answer: Answer) => {
+      const latest = topicsRef.current.find((topic) => topic.id === topicId)
+      const latestRound = latest?.rounds.find((round) => round.id === roundId)
+      const latestAnswer = latestRound?.answers[agentId]
+      if (!latest || !latestRound || !latestAnswer) return
+      const current = latestAnswer.supplements || []
+      const exists = current.some((item) => item.id === supplement.id)
+      const nextSupplement = { ...supplement, answer, updatedAt: new Date().toISOString() }
+      const supplements = exists
+        ? current.map((item) => item.id === supplement.id ? nextSupplement : item)
+        : [...current, nextSupplement]
+      commitTopic({
+        ...latest,
+        rounds: latest.rounds.map((round) => round.id === roundId ? {
+          ...round,
+          answers: { ...round.answers, [agentId]: { ...latestAnswer, supplements } },
+        } : round),
+      })
+    }
+
+    setDeepeningKeys((current) => current.includes(key) ? current : [...current, key])
+    setNotice(`正在只向 ${agentSeatCode(agentId)} 发起【${action.label}】，结果将追加到原卡片，其他席位和主会议不受影响…`)
+    updateSupplement(supplement.answer)
+    try {
+      const earlierSupplements = (originalAnswer.supplements || [])
+        .filter((item) => item.id !== supplement.id && item.answer.status === 'done' && item.answer.text.trim())
+        .map((item) => `【此前${SUPPLEMENT_ACTIONS[item.kind].label}】\n指令：${item.instruction}\n回答：${item.answer.text}`)
+        .join('\n\n')
+      const prompt = [
+        '【圆桌会议中的单席补充任务】',
+        `你只代表席位 ${agentSeatCode(agentId)} 完善自己在本轮的回答。这是原卡片内的连续补充，不是新一轮圆桌讨论；不要召集或虚构其他席位观点，也不要代替用户裁决。`,
+        `【本轮原始问题】\n${sourceRound.prompt}`,
+        `【你当时的原始回答】\n${originalAnswer.text}`,
+        earlierSupplements ? `【此前连续补充】\n${earlierSupplements}` : '',
+        `【用户本次选中的原文】\n${selectedText.quote.trim()}`,
+        `【本次${action.label}指令】\n${supplement.instruction}`,
+        '请直接给出本次补充结果，保留必要出处，不要复述以上任务说明。',
+      ].filter(Boolean).join('\n\n')
+      const answer = await requestSeatAnswer(prompt, providerConfigs[agentId])
+      if (!answer) throw new Error(`${action.label}没有返回结果。`)
+      updateSupplement(answer)
+      const latest = topicsRef.current.find((topic) => topic.id === topicId)
+      const updatedRound = latest?.rounds.find((round) => round.id === roundId)
+      if (latest && updatedRound && (answer.status === 'done' || answer.status === 'error')) {
+        const eventId = `${roundId}:${agentId}:supplement:${supplement.id}`
+        const drafts = createRoundEventDrafts(latest, updatedRound, latest.contextBrief?.version || 0).filter((event) => event.id === eventId)
+        const events = await appendDiscussionEvents(topicId, drafts)
+        setDiscussionEvents(events)
+      }
+      setNotice(answer.status === 'done'
+        ? `${agentSeatCode(agentId)} 的【${action.label}】结果已追加到原卡片，原始回答和会议轮次保持不变。`
+        : `${agentSeatCode(agentId)}【${action.label}】未成功：${answer.error || '可在这条补充中单独重试。'}`)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : `${action.label}失败，请稍后重试。`
+      updateSupplement({ ...emptyAnswer('error'), error: message })
+      setNotice(`${agentSeatCode(agentId)}【${action.label}】失败：${message}`)
+    } finally {
+      setDeepeningKeys((current) => current.filter((item) => item !== key))
+    }
+  }
+
+  function retrySupplement(round: Round, agentId: AgentId, supplement: AnswerSupplement) {
+    void deepenAnswer(round.id, agentId, supplement.kind, { quote: supplement.quote }, supplement.id)
   }
 
   async function saveUserVerdict(round: Round, userVerdict: UserVerdict, markdown: string) {
@@ -1519,6 +2048,9 @@ export default function App() {
     }
     const nextTopic: Topic = {
       ...latestTopic,
+      minutes: currentRound.minutesIssueId
+        ? patchTopicMinutesIssue(latestTopic, currentRound.minutesIssueId, { status: 'decided', verdict: userVerdict, voteRoundId: currentRound.id })
+        : latestTopic.minutes,
       rounds: latestTopic.rounds.map((item) => item.id === round.id ? nextRound : item),
     }
     const contextBrief = latestTopic.contextBrief
@@ -1540,7 +2072,7 @@ export default function App() {
       status: 'done',
     }])
     setDiscussionEvents(events)
-    setNotice('你的裁决、裁决时间和最终成果已保存到本地。')
+    setNotice(currentRound.minutesIssueId ? '你的裁决和最终成果已保存，并回写到会议纪要中的对应问题。' : '你的裁决、裁决时间和最终成果已保存到本地。')
   }
 
   function persistConclusion(round: Round, markdown: string, notify = true) {
@@ -1585,7 +2117,7 @@ export default function App() {
       }).join('\n\n')
       return `## ${stage.label}｜${stage.title}\n\n${discussions || '本模式暂无讨论。'}`
     }).join('\n\n')
-    const markdownDocument = `# ${activeTopic.title}\n\n- 项目：${projectName}\n- 导出时间：${new Date().toLocaleString('zh-CN')}\n- 组织方式：各抒己见、自由辩论、投票表决三种工作模式\n\n${sections}\n`
+    const markdownDocument = `# ${activeTopic.title}\n\n- 项目：${projectName}\n- 导出时间：${new Date().toLocaleString('zh-CN')}\n- 组织方式：各抒己见（独立上下文）、自由辩论（共享上下文），投票表决作为问题动作\n\n${sections}\n`
     const blob = new Blob([markdownDocument], { type: 'text/markdown;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const anchor = document.createElement('a')
@@ -1594,13 +2126,53 @@ export default function App() {
     anchor.download = `${safeTitle}-脑暴成果.md`
     anchor.click()
     URL.revokeObjectURL(url)
-    setNotice('三种模式的讨论、独立投票、你的裁决和最终成果已导出为 Markdown。')
+    setNotice('两种工作模式的讨论、独立投票、你的裁决和最终成果已导出为 Markdown。')
   }
 
-  async function openAgent(agentId: AgentId) {
-    if (!activeTopic) return
-    const result = await sendExtensionMessage('AIBS_OPEN_TAB', { topicId: activeTopic.id, agentId })
-    if (!result.ok) setNotice(result.error || '预览模式没有真实网页。')
+  function openAgent(agentId: AgentId) {
+    window.open(AGENT_URLS[agentId], '_blank', 'noopener,noreferrer')
+  }
+
+  function captureAnswerFromWeb(round: Round, agentId: AgentId) {
+    const existing = round.answers[agentId]
+    setManualAnswerDraft({ roundId: round.id, agentId, prompt: round.prompt, text: existing?.text || '' })
+  }
+
+  async function saveManualAnswer() {
+    if (!manualAnswerDraft?.text.trim() || !activeTopic) return
+    const { roundId, agentId, text } = manualAnswerDraft
+    const source = topicsRef.current.find((topic) => topic.id === activeTopic.id)
+    const sourceRound = source?.rounds.find((round) => round.id === roundId)
+    if (!source || !sourceRound) return
+    const now = new Date().toISOString()
+    const answer: Answer = {
+      ...emptyAnswer('done'),
+      text: text.trim(),
+      html: markdownToHtml(text.trim()),
+      capturedFromWeb: true,
+      capturedAt: now,
+      supplements: sourceRound.answers[agentId]?.supplements || [],
+    }
+    const nextRound = { ...sourceRound, answers: { ...sourceRound.answers, [agentId]: answer } }
+    const nextTopic = { ...source, rounds: source.rounds.map((round) => round.id === roundId ? nextRound : round) }
+    const answerDraft = createRoundEventDrafts(nextTopic, nextRound, source.contextBrief?.version || 0, now)
+      .find((event) => event.id === `${roundId}:${agentId}`)
+    const events = await appendDiscussionEvents(source.id, answerDraft ? [answerDraft] : [])
+    setDiscussionEvents(events)
+    const deliveries = { ...source.deliveries }
+    const currentUserEvent = events.find((event) => event.id === `${roundId}:user`)
+    if (currentUserEvent) {
+      deliveries[agentId] = {
+        briefVersion: source.contextBrief?.version || 0,
+        lastEventSeq: currentUserEvent.seq,
+        mode: normalizeDiscussionStage(nextRound.stage),
+        updatedAt: now,
+      }
+    }
+    commitTopic({ ...nextTopic, deliveries })
+    setManualAnswerDraft(null)
+    if (providerConfigs[recorderAgentId(source)].mode === 'api') void queueBackgroundModeration(source.id, nextRound)
+    setNotice(`${AGENTS[agentId].model} 的手动回答已保存，并纳入后续讨论上下文。`)
   }
 
   function scrollToSection(id: string, roundId?: string) {
@@ -1671,7 +2243,7 @@ export default function App() {
 
   async function exportTopics() {
     const events = await listAllDiscussionEvents()
-    const backup = { version: 4, projects, topics: topicsRef.current, events }
+    const backup = { version: 5, projects, topics: topicsRef.current, events, customTemplates }
     const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const anchor = document.createElement('a')
@@ -1687,7 +2259,7 @@ export default function App() {
     await clearTopics()
     await clearProjects()
     const project = { ...createProject('我的项目'), id: 'project-default' }
-    const topic = createTopic(project.id)
+    const topic = createTopic(project.id, undefined, '新话题', project.template)
     await putProject(project)
     await putTopic(topic)
     setProjects([project])
@@ -1696,7 +2268,6 @@ export default function App() {
     setTopics([topic])
     selectTopic(topic.id)
     setSettingsOpen(false)
-    if (isExtension) void sendExtensionMessage('AIBS_NEW', { topicId: topic.id })
   }
 
   return (
@@ -1723,25 +2294,38 @@ export default function App() {
           {PRESET_AGENTS.map((id) => {
             const agent = AGENTS[id]
             const selected = activeTopic?.selectedAgentIds.includes(id) ?? true
+            const seatCode = activeTopic && selected ? seatCodeForAgent(activeTopic, id) : ''
+            const nickname = activeTopic && seatCode ? seatNickname(activeTopic, seatCode) : ''
+            const role = activeTopic && seatCode ? seatRole(activeTopic, seatCode) : ''
+            const side = activeTopic && seatCode ? seatSide(activeTopic, seatCode) : undefined
+            const availability = seatAvailabilityFor(id, providerConfigs[id], helperConnected, helperStatuses, manualReady)
+            const availabilityLabel = availability.status === 'ready' ? '可提问' : availability.status === 'unavailable' ? '需处理' : availability.status === 'checking' ? '检测中' : '待确认'
             return (
-              <button
-                type="button"
-                key={id}
-                data-agent={id}
-                className={`seat-button ${selected ? 'selected' : ''}`}
-                aria-pressed={selected}
-                title={`${agent.model}：${selected ? '已入会，点击移出会议' : '未入会，点击加入会议'}`}
-                onClick={() => toggleAgent(id)}
-              >
-                <span className="seat-avatar"><img src={AGENT_ICONS[id]} alt="" /></span>
-                <span className="seat-label"><strong>{agent.model}</strong><small>{agent.shortName} · {activeTopic?.seatNicknames?.[id] || DEFAULT_SEAT_NICKNAMES[id]}</small></span>
-                {selected && <Check size={14} className="seat-check" />}
-              </button>
+              <div className={`seat-item ${selected ? 'selected' : ''} ${side ? `side-${side}` : ''}`} data-agent={id} data-availability={availability.status} key={id}>
+                <button
+                  type="button"
+                  data-agent={id}
+                  className={`seat-button ${selected ? 'selected' : ''} ${side ? `side-${side}` : ''}`}
+                  aria-pressed={selected}
+                  aria-label={`${agent.model}，${selected ? '已入会' : '未入会'}`}
+                  title={selected ? `席位 ${seatCode} · ${nickname || seatCode} · ${agent.model}${role ? ` · ${role}` : ''}：${availabilityLabel}。${availability.reason || ''}点击移出会议` : `${agent.model}：${availabilityLabel}，点击加入会议；未确认时会打开原网页检查对话框`}
+                  onClick={() => toggleAgent(id)}
+                >
+                  <span className="seat-avatar"><img src={AGENT_ICONS[id]} alt="" /><span
+                    className="seat-connection"
+                    role="img"
+                    aria-label={`${agent.model}：${availabilityLabel}。${availability.reason || ''}`}
+                    title={`${availability.status === 'ready' ? '已连线，可用' : availability.status === 'unavailable' ? '连接有问题' : availability.status === 'checking' ? '正在检测' : '尚未检测'}。${availability.reason || ''}`}
+                  ><span className={`seat-status-dot ${availability.status}`} aria-hidden="true" /></span></span>
+                  <span className="seat-label"><strong>{agent.model}</strong><small>{selected ? <><span className={`seat-code-badge ${side || ''}`}>{seatCode}</span><span className="seat-member-copy">·{nickname || seatCode}</span><span className="seat-membership-label">·已入会</span></> : '未入会'}</small></span>
+                </button>
+              </div>
             )
           })}
         </div>
         <div className="topbar-actions">
-          <button type="button" className="icon-button seat-nickname-button" aria-label="席位昵称" title="为当前话题的席位命名，向 AI 隐藏真实模型身份" disabled={!activeTopic || working} onClick={openSeatNicknames}><NotebookPen size={18} /></button>
+          <button type="button" className="icon-button connection-button" aria-label="安装浏览器插件" title="推荐：使用完整插件，自动提问并抓回回答，无需 API Key" onClick={() => setPluginGuideOpen(true)}><Puzzle size={18} /></button>
+          <button type="button" className="icon-button seat-nickname-button" aria-label="席位与角色" title="设置 A/B/C 席位角色、当前 AI 和会议记录人" disabled={!activeTopic || working} onClick={openSeatConfig}><UsersRound size={18} /></button>
           <button
             type="button"
             className="icon-button theme-button"
@@ -1750,9 +2334,6 @@ export default function App() {
             onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
           >
             {resolvedTheme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
-          </button>
-          <button type="button" className="diagnose-button" onClick={() => void diagnose()} disabled={diagnosing || working || !activeTopic}>
-            {diagnosing ? <LoaderCircle size={15} className="spin" /> : <span className="status-dot" />}检测网页
           </button>
         </div>
       </header>
@@ -1765,7 +2346,7 @@ export default function App() {
           <div className="sidebar-section-title project-heading"><span className="project-heading-label">项目 <span className="project-count-badge">{projects.length} 个</span></span></div>
           <nav className={`project-list ${archiveOpen ? 'archive-open' : ''}`} aria-label="项目与脑暴话题">
             {projects.map((project) => {
-              const projectTopics = topics.filter((topic) => topic.projectId === project.id)
+              const projectTopics = arrangeTopicTree(topics.filter((topic) => topic.projectId === project.id))
               const expanded = expandedProjects[project.id] !== false
               const projectActive = project.id === activeProjectId
               return (
@@ -1790,11 +2371,11 @@ export default function App() {
                     <button type="button" className="row-action-button project-topic-add" aria-label={`在项目 ${project.name} 中新建话题`} title={`在 ${project.name} 中新建话题`} onClick={() => void newTopic(project.id)} disabled={working}><Plus size={14} /></button>
                   </div>
                   {expanded && <div className="project-topics">
-                    {projectTopics.map((topic) => (
-                      <div className={`topic-row ${topic.id === activeTopic?.id ? 'active' : ''} ${actionMenu?.kind === 'topic' && actionMenu.id === topic.id ? 'menu-open' : ''}`} key={topic.id}>
-                        <button type="button" className="topic-select" onClick={() => selectTopic(topic.id)} title={topic.title}>
-                          <MessageSquare className="topic-icon" size={15} />
-                          <span className="topic-copy"><span>{topic.title}</span><small>{topic.rounds.length} 轮讨论</small></span>
+                    {projectTopics.map(({ topic, depth }) => (
+                      <div className={`topic-row ${depth ? 'topic-branch' : ''} ${topic.id === activeTopic?.id ? 'active' : ''} ${actionMenu?.kind === 'topic' && actionMenu.id === topic.id ? 'menu-open' : ''}`} key={topic.id} style={{ '--topic-depth': depth } as React.CSSProperties}>
+                        <button type="button" className="topic-select" onClick={() => selectTopic(topic.id)} title={topic.parentTopicId ? `子话题 · ${topic.title}` : topic.title}>
+                          {depth ? <GitBranch className="topic-icon" size={15} /> : <MessageSquare className="topic-icon" size={15} />}
+                          <span className="topic-copy"><span>{topic.title}</span><small>{topic.rounds.length} 轮讨论{depth ? ' · 分支' : ''}</small></span>
                         </button>
                         <div className="topic-actions row-actions">
                           <button type="button" className="row-action-button topic-menu-button" aria-label={`话题 ${topic.title} 的更多操作`} aria-haspopup="menu" aria-expanded={actionMenu?.kind === 'topic' && actionMenu.id === topic.id} title="话题操作" onClick={() => setActionMenu((current) => current?.kind === 'topic' && current.id === topic.id ? null : { kind: 'topic', id: topic.id })}><MoreVertical size={15} /></button>
@@ -1818,20 +2399,20 @@ export default function App() {
         {activeTopic && <div className="workspace-body outline-collapsed">
           <main className="conversation-area" ref={conversationAreaRef}>
             <div className="conversation-titlebar">
-              <div className="conversation-title-copy"><strong>{activeTopic.title}</strong><span>{projects.find((project) => project.id === activeTopic.projectId)?.name || '项目'} · {activeTopic.selectedAgentIds.map((id) => AGENTS[id].shortName).join(' / ')} 参与</span></div>
+              <div className="conversation-title-copy"><strong>{activeTopic.title}</strong><span>{projects.find((project) => project.id === activeTopic.projectId)?.name || '项目'} · {activeTopic.selectedAgentIds.map((id) => seatCodeForAgent(activeTopic, id)).join(' / ')} 参与</span></div>
+              {activeTopic.branchFrom && <button type="button" className="minutes-button branch-source-button" aria-label="来源话题" title={`返回来源话题“${topics.find((topic) => topic.id === activeTopic.branchFrom?.topicId)?.title || '已删除'}”并定位原回答`} onClick={openBranchSource}><CornerUpLeft size={15} /><span>来源话题</span></button>}
+              <button type="button" className="minutes-button issues-button" aria-label="待裁决问题" title="管理当前议题的问题；F3 定位下一个，Shift+F3 定位上一个" onClick={openTopicIssues}><Gavel size={15} /><span>待裁决问题</span><small>{pendingIssueCount}</small></button>
+              <button type="button" className="minutes-button" aria-label="会议纪要" title="查看和编辑当前议题的会议纪要" onClick={openTopicMinutes}><BookOpenText size={15} /><span>会议纪要</span></button>
               {currentStage !== 'think' && <span
                 className="moderator-toggle active"
-                title="共享上下文只由首席 AI 撰写和更新，程序不代写"
+                title="共享上下文只由记录人 AI 撰写和更新，程序不代写"
               >
-                <span className="status-dot" />首席纪要 · {AGENTS[activeTopic.chairmanId && activeTopic.selectedAgentIds.includes(activeTopic.chairmanId) ? activeTopic.chairmanId : activeTopic.selectedAgentIds[0]].shortName}
+                <span className="status-dot" />记录人 · {activeTopic.recorderSeat || seatCodeForAgent(activeTopic, recorderAgentId(activeTopic))}
               </span>}
             </div>
             <div className="conversation-scroll" id="all-discussion">
-              <div className="conversation-content-layout">
+              <div className={`conversation-content-layout ${!discussionRounds.length ? 'is-empty' : ''}`}>
                 <aside className="content-outline" aria-label="内容导航">
-            <div className="outline-title" title="悬浮显示内容导航">
-              <span><ListTree size={16} /><span className="outline-heading-copy">内容导航</span></span>
-            </div>
             <button type="button" className={`outline-navigation-button ${activeNav === 'all-discussion' ? 'active' : ''}`} aria-label="回到顶部" title="回到顶部" onClick={() => scrollConversationTo('top')}><ArrowUp size={14} /><span>回到顶部</span></button>
             <div className="outline-tree" role="tree" aria-label="完整讨论时间线的提问轮次">
               {discussionRounds.map((round, index) => {
@@ -1860,7 +2441,7 @@ export default function App() {
                           {Object.keys(round.answers).map((id) => (
                             <button type="button" key={id} title={`定位到 ${AGENTS[id as AgentId].model}`} onClick={() => scrollToSection(`${round.id}-${id}`, round.id)}><img src={AGENT_ICONS[id as AgentId]} alt="" /><span>{AGENTS[id as AgentId].model}</span></button>
                           ))}
-                          {round.moderation && <button type="button" title="定位到首席纪要" onClick={() => scrollToSection(`${round.id}-moderation`, round.id)}><Scale size={13} /><span>首席纪要</span></button>}
+                          {round.moderation && <button type="button" title="定位到记录人纪要" onClick={() => scrollToSection(`${round.id}-moderation`, round.id)}><Scale size={13} /><span>记录人纪要</span></button>}
                         </div>
                       </>}
                     </div>}
@@ -1872,9 +2453,11 @@ export default function App() {
                 </aside>
                 <div className="discussion-content">
               {!discussionRounds.length && <div className="workspace-empty">
-                <img src={brandLogo} alt="" />
+                <img src={brandLogo} alt="AI 头脑风暴圆桌" />
+                <span className="web-mode-badge">推荐完整插件 · 无需 API Key</span>
                 <h1>从一个值得想清楚的问题开始</h1>
-                <p>三种模式共享同一条讨论时间线。随时切换，不限制提问，也不会覆盖任何历史。</p>
+                <p>安装浏览器插件，即可复用 AI 原网页自动提问并抓回回答；无需配置模型接口。需要登录时再登录或注册，免登录页面也能直接使用。</p>
+                <button type="button" className="send-button empty-connection-button" onClick={() => setPluginGuideOpen(true)}><Puzzle size={16} />安装浏览器插件</button>
               </div>}
               {discussionRounds.map((round, roundIndex) => {
                 const roundStage = normalizeDiscussionStage(round.stage)
@@ -1886,6 +2469,22 @@ export default function App() {
                   ...PRESET_AGENTS.filter((id) => !deletedSeatIds.includes(id) && !!round.answers[id] && !(activeTopic.seatOrder || activeTopic.selectedAgentIds).includes(id)),
                 ]
                 const hasReadingCards = answerSeatIds.some((id) => !!readingCards[`${round.id}-${id}`])
+                const seatLabels = Object.fromEntries(answerSeatIds.map((id) => {
+                  const code = round.seatCodes?.[id] || seatCodeForAgent(activeTopic, id)
+                  const nickname = seatNickname(activeTopic, code)
+                  const role = seatRole(activeTopic, code)
+                  return [id, `${code}·${nickname || code}${role ? ` · ${role}` : ''}`]
+                }))
+                const tagNames = Object.fromEntries(answerSeatIds.map((id) => {
+                  const code = round.seatCodes?.[id] || seatCodeForAgent(activeTopic, id)
+                  return [code, seatNickname(activeTopic, code)]
+                }))
+                const tagSides = Object.fromEntries(answerSeatIds.flatMap((id) => {
+                  const code = round.seatCodes?.[id] || seatCodeForAgent(activeTopic, id)
+                  const side = round.seatSides?.[id] || seatSide(activeTopic, code)
+                  return side ? [[code, side] as const] : []
+                })) as Record<string, DebateSide>
+                const seatDisplay: SeatTagDisplay = { names: tagNames, sides: tagSides, showSides: roundStage === 'debate' }
                 const collapsibleSeatIds = answerSeatIds.filter((id) => !!round.answers[id]?.text)
                 const collapsed = collapsibleSeatIds.length > 0 && collapsibleSeatIds.every((id) => !!collapsedCards[`${round.id}-${id}`])
                 const completedAnswerCount = Object.values(round.answers).filter((answer) => answer?.status === 'done' && answer.text.trim()).length
@@ -1901,8 +2500,8 @@ export default function App() {
                       </div>
                       <div className="user-question" id={`${round.id}-question`}>{round.prompt}</div>
                       <div className="round-actions">
-                        {completedAnswerCount >= 2 && <button type="button" className="round-reconcile-button" aria-label="求同存异" title="由首席 AI 整理本轮共识、分歧与可保留意见" disabled={working || moderating} onClick={() => void reconcileRound(round)}>
-                          {moderating ? <LoaderCircle size={13} className="spin" /> : <Scale size={13} />}求同存异
+                        {completedAnswerCount >= 2 && <button type="button" className="round-reconcile-button" aria-label="求同存异" title="由记录人 AI 在后台生成本轮共识、分歧和逐席位对照表，不影响继续开会" disabled={working || comparingRoundIds.includes(round.id)} onClick={() => void reconcileRound(round)}>
+                          {comparingRoundIds.includes(round.id) ? <LoaderCircle size={13} className="spin" /> : <Scale size={13} />}求同存异
                         </button>}
                         {roundStage !== 'vote' && unansweredSeatCount > 0 && answerEntries.length > 0 && <button type="button" className={`round-focus-button ${answerOnly ? 'active' : ''}`} aria-label={answerOnly ? '显示全部席位' : '只看已答'} aria-pressed={answerOnly} title={answerOnly ? '恢复显示本轮未提问席位，可继续补问' : `收起 ${unansweredSeatCount} 个本轮未提问席位，集中查看已回答席位`} onClick={() => setAnswerOnlyRounds((current) => ({ ...current, [round.id]: !current[round.id] }))}>
                           <ListFilter size={13} />{answerOnly ? '显示全部席位' : '只看已答'}
@@ -1917,12 +2516,14 @@ export default function App() {
                     </div>
                     {<>
                       {!!round.attachments?.length && <div className="round-attachments">{round.attachments.map((file) => <span key={file.name}><FileText size={13} />{file.name}</span>)}</div>}
-                      {!!round.quotes?.length && <div className="round-quote-list">{round.quotes.map((item) => <button type="button" key={item.id} title={`定位到 ${AGENTS[item.agentId].model} 的回答`} onClick={() => scrollToSection(`${item.roundId}-${item.agentId}`, item.roundId)}><MessageSquareQuote size={13} /><span><strong>I · {QUOTE_STANCE_LABELS[item.stance]} {AGENTS[item.agentId].shortName}</strong>{item.quote}{item.note && <small>批注：{item.note}</small>}</span></button>)}</div>}
+                      {!!round.quotes?.length && <div className="round-quote-list">{round.quotes.map((item) => <button type="button" key={item.id} title={`定位到 ${AGENTS[item.agentId].model} 的回答`} onClick={() => scrollToSection(`${item.roundId}-${item.agentId}`, item.roundId)}><MessageSquareQuote size={13} /><span><strong>I · {QUOTE_STANCE_LABELS[item.stance]} {agentSeatCode(item.agentId)}</strong>{item.quote}{item.note && <small>批注：{item.note}</small>}</span></button>)}</div>}
                       {roundStage === 'vote' ? <VoteBoard
                         round={round}
                         roundIndex={roundIndex}
                         seatIds={answerSeatIds}
                         agents={AGENTS}
+                        seatLabels={seatLabels}
+                        seatDisplay={{ names: tagNames, showSides: false }}
                         icons={AGENT_ICONS}
                         working={working}
                         draft={summaryDraft}
@@ -1930,15 +2531,24 @@ export default function App() {
                         onSaveVerdict={saveUserVerdict}
                         onSaveConclusion={(item, markdown) => persistConclusion(item, markdown)}
                         onExport={exportConclusion}
-                        onBackToThink={() => changeStage('think')}
+                        onReturnToDiscussion={() => returnToDiscussion(round)}
                         onOpenAgent={(agentId) => void openAgent(agentId)}
                       /> : answerEntries.length > 0 && <div className={`answers-grid ${roundStage === 'debate' ? 'debate-stream' : ''} ${hasReadingCards ? 'has-reading' : ''} ${answerOnly ? 'answer-only' : ''}`} id={`${round.id}-answers`} style={{ '--answer-count': roundStage === 'debate' ? 1 : Math.max(1, visibleSeatIds.length) } as React.CSSProperties}>
                         {visibleSeatIds.map((id) => {
                           const answer = round.answers[id]
+                          const seatCode = round.seatCodes?.[id] || seatCodeForAgent(activeTopic, id)
+                          const nickname = seatNickname(activeTopic, seatCode)
+                          const role = seatRole(activeTopic, seatCode)
+                          const side = roundStage === 'debate' ? round.seatSides?.[id] || seatSide(activeTopic, seatCode) : undefined
                           return answer ? <AnswerCard
                             key={id}
                             roundId={round.id}
                             agentId={id}
+                            seatCode={seatCode}
+                            nickname={nickname}
+                            role={role}
+                            side={side}
+                            seatDisplay={seatDisplay}
                             answer={answer}
                             annotations={(round.annotations || []).filter((annotation) => annotation.agentId === id)}
                             highlightAnnotations={[
@@ -1946,33 +2556,58 @@ export default function App() {
                               ...activeTopic.rounds.flatMap((item) => item.quotes || []),
                               ...composerQuotes,
                             ].filter((item, index, items) => item.roundId === round.id && item.agentId === id && items.findIndex((candidate) => candidate.id === item.id) === index)}
+                            issues={topicIssues.filter((issue) => issue.roundId === round.id && issue.annotationId && issue.sourceQuote)}
                             reading={!!readingCards[`${round.id}-${id}`]}
                             collapsed={!!collapsedCards[`${round.id}-${id}`]}
                             retryDisabled={!!retryingKey}
+                            supplementRunning={deepeningKeys.includes(`${round.id}:${id}`)}
                             onOpen={(agentId) => void openAgent(agentId)}
+                            onCaptureManual={() => void captureAnswerFromWeb(round, id)}
                             onCopy={(text) => { void navigator.clipboard.writeText(text).then(() => setNotice('回答已复制。')) }}
+                            onOpenIssue={openIssueVerdict}
                             onToolAction={(action, selection) => handleQuoteToolAction(round.id, id, action, selection)}
                             onEditAnnotation={(annotation) => setAnnotationDraft({ roundId: round.id, annotation })}
                             onDeleteAnnotation={(annotation) => void deleteAnnotation(round, annotation)}
                             onQuoteAnnotation={(annotation) => addQuoteToComposer(annotation, annotationPrompt(annotation))}
                             onToggleCollapsed={() => setCollapsedCards((current) => ({ ...current, [`${round.id}-${id}`]: !current[`${round.id}-${id}`] }))}
-                            onToggleRead={() => toggleReadingCard(round.id, id, answerSeatIds)}
+                            onToggleRead={() => toggleReadingCard(round.id, id)}
                             onSkip={(agentId) => void skipAgent(agentId)}
                             onRetry={() => void retryAnswer(round, id)}
+                            onRetrySupplement={(supplement) => retrySupplement(round, id, supplement)}
                             onDelete={() => void deleteAnswer(round, id)}
-                          /> : <AnswerSeatPlaceholder key={id} agentId={id} disabled={working} onFollowUp={() => void retryAnswer(round, id, true)} />
+                          /> : <AnswerSeatPlaceholder key={id} agentId={id} seatCode={seatCode} nickname={nickname} role={role} side={side} disabled={working} onFollowUp={() => void retryAnswer(round, id, true)} />
                         })}
                       </div>}
+                      {round.comparison && <RoundComparison
+                        comparison={round.comparison}
+                        recorderLabel={seatNickname(activeTopic, round.comparison.seatCode || agentSeatCode(round.comparison.chairmanId, round)) || `席位 ${round.comparison.seatCode || agentSeatCode(round.comparison.chairmanId, round)}`}
+                        recorderIcon={AGENT_ICONS[round.comparison.chairmanId]}
+                        seatDisplay={seatDisplay}
+                        highlightAnnotations={[
+                          ...(round.annotations || []),
+                          ...activeTopic.rounds.flatMap((item) => item.quotes || []),
+                          ...composerQuotes,
+                        ].filter((item, index, items) => item.roundId === round.id && item.agentId === round.comparison!.chairmanId && items.findIndex((candidate) => candidate.id === item.id) === index)}
+                        issues={topicIssues.filter((issue) => issue.roundId === round.id && issue.sourceQuote)}
+                        onCopy={() => { void navigator.clipboard.writeText(round.comparison!.text).then(() => setNotice('观点对照已复制。')) }}
+                        onOpenIssue={openIssueVerdict}
+                        onToolAction={(action, selection) => handleQuoteToolAction(round.id, round.comparison!.chairmanId, action, selection)}
+                        onEditAnnotation={(annotation) => setAnnotationDraft({ roundId: round.id, annotation })}
+                      />}
+                      {comparingRoundIds.includes(round.id) && <div className="comparison-pending" role="status"><LoaderCircle size={15} className="spin" />记录人正在提炼共识、分歧和逐席位对照，可继续开会</div>}
                       {round.moderation && <article className="moderation-summary" id={`${round.id}-moderation`}>
                         <header>
                           <span className="answer-avatar"><img src={AGENT_ICONS[round.moderation.chairmanId]} alt="" /></span>
-                          <div><strong>{AGENTS[round.moderation.chairmanId].shortName} · 首席纪要</strong><span>共享上下文由首席 AI 撰写，程序不代写，不代替你裁决</span></div>
+                          <div><strong>记录人 {seatNickname(activeTopic, round.moderation.seatCode || agentSeatCode(round.moderation.chairmanId, round)) || `席位 ${round.moderation.seatCode || agentSeatCode(round.moderation.chairmanId, round)}`} · 会议纪要</strong><span>共享上下文由记录人 AI 撰写，程序不代写，不代替你裁决</span></div>
                           <time>{new Date(round.moderation.createdAt).toLocaleString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</time>
                         </header>
-                        <div className="answer-content moderation-content" dangerouslySetInnerHTML={{ __html: sanitizeAnswerHtml(round.moderation.html, round.moderation.text) }} />
+                        <div className="answer-content moderation-content" onClick={(event) => {
+                          const issueAnchor = (event.target as HTMLElement).closest<HTMLElement>('[data-minutes-issue]')
+                          if (issueAnchor?.dataset.minutesIssue) openIssueVerdict(issueAnchor.dataset.minutesIssue, issueAnchor)
+                        }} dangerouslySetInnerHTML={{ __html: sanitizeIssueHtml(round.moderation.html, round.moderation.text, [], seatDisplay, topicIssues.filter((issue) => issue.roundId === round.id && issue.sourceQuote)) }} />
                         <footer><button type="button" onClick={() => { void navigator.clipboard.writeText(round.moderation!.text).then(() => setNotice('主持小结已复制。')) }}><Copy size={14} />复制小结</button></footer>
                       </article>}
-                      {moderating && roundIndex === discussionRounds.length - 1 && <div className="moderation-pending" role="status"><LoaderCircle size={15} className="spin" />首席正在更新共享纪要…</div>}
+                      {moderatingRoundIds.includes(round.id) && <div className="moderation-pending" role="status"><LoaderCircle size={15} className="spin" />记录人正在后台整理纪要，可继续开会</div>}
                     </>}
                   </section>
                 )
@@ -1982,9 +2617,21 @@ export default function App() {
             </div>
 
             <div className="composer-zone" ref={composerZoneRef}>
-              {notice && <div className="workspace-notice" role="status"><span>{notice}</span><button type="button" aria-label="关闭提示" onClick={() => setNotice('')}><X size={14} /></button></div>}
+              {notice && <div className="workspace-notice" role="status">
+                <div className="workspace-notice-content">
+                  <span>{notice}</span>
+                  {noticeAgentIds.length > 0 && <div className="workspace-notice-actions">{noticeAgentIds.map((agentId) => <a
+                    key={agentId}
+                    className="workspace-notice-action"
+                    href={AGENT_URLS[agentId]}
+                    data-agent={agentId}
+                    onClick={(event) => { event.preventDefault(); void openAgent(agentId) }}
+                  >{AGENTS[agentId].model} · 前往处理</a>)}</div>}
+                </div>
+                <button type="button" aria-label="关闭提示" onClick={() => setNotice('')}><X size={14} /></button>
+              </div>}
               {annotationDraft && <div className="annotation-composer-editor">
-                <header><span>I · {QUOTE_STANCE_LABELS[annotationDraft.annotation.stance]} {AGENTS[annotationDraft.annotation.agentId].shortName}</span><button type="button" aria-label="关闭批注编辑" onClick={() => setAnnotationDraft(null)}><X size={14} /></button></header>
+                <header><span>I · {QUOTE_STANCE_LABELS[annotationDraft.annotation.stance]} {agentSeatCode(annotationDraft.annotation.agentId)}</span><button type="button" aria-label="关闭批注编辑" onClick={() => setAnnotationDraft(null)}><X size={14} /></button></header>
                 <blockquote>{annotationDraft.annotation.quote}</blockquote>
                 <textarea
                   aria-label="批注内容"
@@ -2000,10 +2647,10 @@ export default function App() {
                 />
                 <footer><span>Enter 保存，Shift+Enter 换行；不会调用 AI</span><button type="button" className="annotation-draft-delete" title="删除这条引用和批注，原始回答不变" onClick={() => void deleteCurrentAnnotationDraft()}><Trash2 size={13} />删除</button><button type="button" className="secondary-button" onClick={() => void saveAnnotationDraft(true)}><MessageSquareQuote size={14} />保存并加入对话框</button><button type="button" className="send-button" onClick={() => void saveAnnotationDraft(false)}><Check size={14} />保存</button></footer>
               </div>}
-              {!!files.length && <div className="attachment-list">{files.map((file, index) => <span className="attachment-chip" key={`${file.name}-${index}`}><Paperclip size={13} /><span>{file.name}<small>{formatBytes(file.size)}</small></span><button type="button" aria-label={`移除 ${file.name}`} onClick={() => setFiles((current) => current.filter((_, i) => i !== index))}><X size={13} /></button></span>)}</div>}
+              <ComposerAttachmentList files={files} onRemove={(index) => setFiles((current) => current.filter((_, i) => i !== index))} />
               {contextPreview && <div className="context-preview" aria-label="发送前上下文预览" title={contextPreview} hidden><ListTree size={12} /><span>{contextPreview}</span></div>}
               <div className={`composer ${listening ? 'listening' : ''}`}>
-                {!!composerQuotes.length && <div className="composer-quote-list" aria-label="待发送引用">{composerQuotes.map((item) => <span className={`composer-quote ${item.stance}`} key={item.id} title={`${item.quote}${item.note ? `\n批注：${item.note}` : ''}`}><MessageSquareQuote size={13} /><span><strong>{QUOTE_STANCE_LABELS[item.stance]} {AGENTS[item.agentId].shortName}</strong>{item.quote}{item.note && <small>批注：{item.note}</small>}</span><button type="button" aria-label={`移除对 ${AGENTS[item.agentId].model} 的引用`} onClick={() => setComposerQuotes((current) => current.filter((quote) => quote.id !== item.id))}><X size={13} /></button></span>)}</div>}
+                {!!composerQuotes.length && <div className="composer-quote-list" aria-label="待发送引用">{composerQuotes.map((item) => <span className={`composer-quote ${item.stance}`} key={item.id} title={`${item.quote}${item.note ? `\n批注：${item.note}` : ''}`}><MessageSquareQuote size={13} /><span><strong>{QUOTE_STANCE_LABELS[item.stance]} {agentSeatCode(item.agentId)}</strong>{item.quote}{item.note && <small>批注：{item.note}</small>}</span><button type="button" aria-label={`移除对 ${AGENTS[item.agentId].model} 的引用`} onClick={() => setComposerQuotes((current) => current.filter((quote) => quote.id !== item.id))}><X size={13} /></button></span>)}</div>}
                 {mentionQuery !== null && <div className="mention-menu" role="listbox" aria-label="选择回应席位">
                   {mentionOptions.length ? mentionOptions.map((option, index) => <button
                     type="button"
@@ -2025,15 +2672,14 @@ export default function App() {
                   aria-label="向所选 AI 席位提问"
                   value={prompt}
                   disabled={working}
-                  placeholder={currentStage === 'vote'
-                    ? `输入一个需要各席位独立表决的具体方案，${sendShortcut === 'enter' ? 'Enter 发起投票，Shift+Enter 换行' : 'Ctrl / ⌘ + Enter 发起投票'}…`
-                    : composerQuotes.length
-                      ? '针对引用内容输入你的回答、意见或追问…'
-                      : `@指定席位，/命令，${sendShortcut === 'enter' ? 'Enter 发送，Shift+Enter 换行' : 'Ctrl / ⌘ + Enter 发送'}`}
+                  placeholder={composerQuotes.length
+                    ? '针对引用内容输入你的回答、意见或追问…'
+                    : `@指定席位，/投票表决，${sendShortcut === 'enter' ? 'Enter 发送，Shift+Enter 换行' : 'Ctrl / ⌘ + Enter 发送'}`}
                   onChange={(event) => {
                     setPrompt(event.target.value)
                     updateMention(event.target.value, event.target.selectionStart)
                   }}
+                  onPaste={handleComposerPaste}
                   onClick={(event) => updateMention(event.currentTarget.value, event.currentTarget.selectionStart)}
                   onBlur={() => window.setTimeout(() => setMentionQuery(null), 120)}
                   onKeyDown={(event) => {
@@ -2060,11 +2706,11 @@ export default function App() {
                 />
                 <div className="composer-toolbar">
                   <div className="composer-tools">
-                    <div className="mode-switcher composer-mode-switcher" aria-label="三种工作模式">
-                      {STAGES.map((stage) => {
+                    <div className="mode-switcher composer-mode-switcher" aria-label="两种工作模式">
+                      {WORK_MODES.map((stage) => {
                         const StageIcon = STAGE_ICONS[stage.id]
                         const count = activeTopic.rounds.filter((round) => normalizeDiscussionStage(round.stage) === stage.id).length
-                        return <button type="button" key={stage.id} data-stage={stage.id} className={`mode-switch-button ${currentStage === stage.id ? 'active' : ''}`} aria-label={`切换到${stage.label}模式`} aria-pressed={currentStage === stage.id} title={stage.description} disabled={working} onClick={() => changeStage(stage.id)}>
+                        return <button type="button" key={stage.id} data-stage={stage.id} className={`mode-switch-button ${currentStage === stage.id ? 'active' : ''}`} aria-label={`切换到${stage.label}模式`} aria-pressed={currentStage === stage.id} title={stage.description} disabled={working} onClick={() => changeStage(stage.id as WorkMode)}>
                           <StageIcon size={14} /><strong>{stage.label}</strong><small>{count}</small>
                         </button>
                       })}
@@ -2076,14 +2722,11 @@ export default function App() {
                     <label className="icon-button composer-attachment-button" title="添加本地附件">
                       <Paperclip size={18} />
                       <input type="file" multiple aria-label="添加本地附件" accept=".txt,.md,.pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,.csv,.json,.py,.ts,.js" onChange={(event) => {
-                        const chosen = Array.from(event.target.files || [])
-                        const oversized = chosen.find((file) => file.size > MAX_FILE_SIZE)
-                        if (oversized) setNotice(`${oversized.name} 超过 8 MB，请选择较小的文件。`)
-                        else setFiles((current) => [...current, ...chosen].slice(0, 3))
+                        addComposerFiles(Array.from(event.target.files || []))
                         event.target.value = ''
                       }} />
                     </label>
-                    {working ? <button type="button" className="send-button stop-round-button composer-send-button" aria-label="结束等待" title="结束等待" onClick={() => void cancelCurrentRound()}><Square size={16} /></button> : <button type="button" className="send-button composer-send-button" aria-label={currentStage === 'vote' ? '发起投票' : '发送'} title={currentStage === 'vote' ? '发起投票' : '发送'} disabled={!prompt.trim()} onClick={() => void ask()}>{currentStage === 'vote' ? <Gavel size={17} /> : <Send size={17} />}</button>}
+                    {working ? <button type="button" className="send-button stop-round-button composer-send-button" aria-label="结束等待" title="结束等待" onClick={() => void cancelCurrentRound()}><Square size={16} /></button> : <button type="button" className="send-button composer-send-button" aria-label="发送" title="发送；输入 /投票表决 可选择问题" disabled={!prompt.trim() && !files.length} onClick={() => void ask()}><Send size={17} /></button>}
                   </div>
                 </div>
               </div>
@@ -2091,6 +2734,57 @@ export default function App() {
           </main>
         </div>}
       </div>
+
+      {activeTopic && <TopicMinutesPanel
+        topicId={activeTopic.id}
+        topicTitle={activeTopic.title}
+        minutes={activeTopic.minutes}
+        open={minutesOpen}
+        onOpenChange={setMinutesOpen}
+        onSave={saveTopicMinutes}
+        seatSides={activeTopic.seatSides}
+        showSides={currentStage === 'debate'}
+      />}
+      {activeTopic && <TopicIssuesPanel
+        topicId={activeTopic.id}
+        topicTitle={activeTopic.title}
+        minutes={activeTopic.minutes}
+        open={issuesOpen}
+        onOpenChange={setIssuesOpen}
+        onSave={(minutes) => saveTopicMinutes(minutes, '待裁决问题及证据已保存到当前议题。')}
+        onVoteIssue={handleMinutesIssueVote}
+        onLocateIssue={locateIssue}
+        onSaveIssueVerdict={saveInlineIssueVerdict}
+        seatOptions={issueSeatOptions}
+        busy={working}
+      />}
+      {activeTopic && activeIssue && activeIssueVerdict && !issuesOpen && <InlineIssueVerdict
+        issue={activeIssue}
+        issueNumber={issueNumbers[activeIssue.id] || 1}
+        seatOptions={issueSeatOptions}
+        top={activeIssueVerdict.top}
+        left={activeIssueVerdict.left}
+        onClose={() => setActiveIssueVerdict(null)}
+        onSave={saveInlineIssueVerdict}
+      />}
+
+      <Dialog open={voteIssuePickerOpen && !!activeTopic} onOpenChange={setVoteIssuePickerOpen}>
+        <DialogContent className="aibs-dialog vote-issue-dialog">
+          <DialogHeader><DialogTitle>选择表决问题</DialogTitle><DialogDescription>投票是针对单个问题执行的动作，不会切换当前的独立 / 共享上下文模式。也可输入“/投票表决 Q2”直接选择。</DialogDescription></DialogHeader>
+          <div className="vote-issue-picker">
+            {activeTopic?.minutes?.issues.length ? activeTopic.minutes.issues.map((issue, index) => {
+              const action = issue.voteRoundId ? '查看投票与裁决' : '发起投票'
+              const status = issue.status === 'decided' ? '已裁决' : issue.status === 'pending-verdict' ? '待裁决' : issue.status === 'pending-vote' ? '待投票' : '待论证'
+              return <button type="button" className="vote-issue-choice" key={issue.id} aria-label={`Q${index + 1} ${issue.title} ${action}`} disabled={working} onClick={() => void handleMinutesIssueVote(issue.id)}>
+                <span className="vote-issue-number">Q{index + 1}</span>
+                <span className="vote-issue-copy"><strong>{issue.title || '未命名问题'}</strong><small>{issue.sourceLabel} · {status}</small></span>
+                <Gavel size={15} />
+              </button>
+            }) : <div className="minutes-empty">还没有问题。请先让记录人整理“待裁决：……”问题，或在待裁决问题面板中手动添加。</div>}
+          </div>
+          <DialogFooter><button type="button" className="secondary-button" onClick={() => { setVoteIssuePickerOpen(false); openTopicIssues() }}><Gavel size={14} />管理问题列表</button></DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={!!renameTarget} onOpenChange={(open) => { if (!open) setRenameTarget(null) }}>
         <DialogContent className="aibs-dialog">
@@ -2101,8 +2795,8 @@ export default function App() {
       </Dialog>
 
       <Dialog open={newTopicOpen} onOpenChange={setNewTopicOpen}>
-        <DialogContent className="aibs-dialog">
-          <DialogHeader><DialogTitle>新建话题</DialogTitle><DialogDescription>标题可填可不填；留空时由首轮问题自动命名，也可以同时新建项目。</DialogDescription></DialogHeader>
+        <DialogContent className={`aibs-dialog ${topicProjectId === '__new__' ? 'project-template-dialog' : ''}`}>
+          <DialogHeader><DialogTitle>新建话题</DialogTitle><DialogDescription>标题可填可不填；新建项目时可选择成果模板，让后续讨论围绕同一目录演进。</DialogDescription></DialogHeader>
           <div className="topic-project-fields">
             <label htmlFor="topic-title">话题标题（可选）</label>
             <input id="topic-title" className="project-name-input" aria-label="新话题标题" autoFocus maxLength={80} placeholder="留空则由首轮问题自动命名" value={topicTitle} onChange={(event) => setTopicTitle(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void createTopicFromDialog() }} />
@@ -2111,28 +2805,114 @@ export default function App() {
               {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
               <option value="__new__">＋ 新建项目</option>
             </select>
-            {topicProjectId === '__new__' && <input className="project-name-input" aria-label="新话题的项目名称" autoFocus placeholder="填写新项目名称" value={topicProjectName} onChange={(event) => setTopicProjectName(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void createTopicFromDialog() }} />}
+            {topicProjectId === '__new__' && <div className="new-project-template-fields">
+              <input className="project-name-input" aria-label="新话题的项目名称" placeholder="填写新项目名称" value={topicProjectName} onChange={(event) => setTopicProjectName(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void createTopicFromDialog() }} />
+              <div className="template-select-row">
+                <label>项目类型<select aria-label="新项目模板" value={topicTemplateId} onChange={(event) => setTopicTemplateId(event.target.value)}>
+                  <optgroup label="预设场景">{PRESET_PROJECT_TEMPLATES.map((template) => <option value={template.id} key={template.id}>{template.name}</option>)}</optgroup>
+                  {!!customTemplates.length && <optgroup label="自定义模板">{customTemplates.map((template) => <option value={template.id} key={template.id}>{template.name}</option>)}</optgroup>}
+                </select></label>
+                <button type="button" className="template-manage-link" onClick={() => setTemplateManagerOpen(true)}><LayoutTemplate size={15} />管理模板</button>
+              </div>
+              <div className="project-template-preview">
+                <span><ProjectTemplateIcon name={selectedTopicTemplate.icon} size={20} /></span>
+                <div><strong>{selectedTopicTemplate.name}</strong><p>{selectedTopicTemplate.summary}</p><small>首选成果：{selectedTopicTemplate.outputFormats.map((format) => OUTPUT_FORMAT_LABELS[format]).join(' / ')}</small><small>席位角色：{Object.entries(selectedTopicTemplate.seatRoles || {}).filter(([, role]) => role).map(([seat, role]) => `${seat}·${role}`).join('，') || '不限定'}</small></div>
+              </div>
+              <pre className="project-template-outline" aria-label="模板目录预览">{selectedTopicTemplate.outline}</pre>
+            </div>}
           </div>
           <DialogFooter><button type="button" className="send-button" disabled={working || !topicProjectId || (topicProjectId === '__new__' && !topicProjectName.trim())} onClick={() => void createTopicFromDialog()}><Plus size={16} />创建话题</button></DialogFooter>
         </DialogContent>
       </Dialog>
 
-      <Dialog open={nicknameOpen} onOpenChange={setNicknameOpen}>
+      <ProjectTemplateManager open={templateManagerOpen} onOpenChange={setTemplateManagerOpen} templates={projectTemplates} onSave={saveCustomProjectTemplate} onDelete={deleteCustomProjectTemplate} />
+
+      <Dialog open={seatConfigOpen} onOpenChange={setSeatConfigOpen}>
         <DialogContent className="aibs-dialog seat-nickname-dialog">
-          <DialogHeader><DialogTitle>席位昵称</DialogTitle><DialogDescription>昵称仅用于当前话题。发送给 AI 时只显示席位代号和昵称，不透露真实模型名；留空会恢复默认昵称。</DialogDescription></DialogHeader>
-          <div className="seat-nickname-list">
-            {PRESET_AGENTS.map((id) => <label className="seat-nickname-field" key={id}>
-              <span className="seat-nickname-model"><span className="answer-avatar"><img src={AGENT_ICONS[id]} alt="" /></span><span><strong>{AGENTS[id].model}</strong><small>{AGENTS[id].shortName}</small></span></span>
-              <input aria-label={`${AGENTS[id].model} 的席位昵称`} maxLength={12} value={nicknameDrafts[id] || ''} placeholder={DEFAULT_SEAT_NICKNAMES[id]} onChange={(event) => setNicknameDrafts((current) => ({ ...current, [id]: event.target.value }))} />
-            </label>)}
+          <DialogHeader><DialogTitle>席位设置</DialogTitle><DialogDescription>A/B/C 是固定席位；昵称、角色和红蓝方绑定席位。正文使用 `A·昵称` 引用，更换当前 AI 后仍保留席位职责与历史记录。</DialogDescription></DialogHeader>
+          <div className="seat-nickname-list seat-config-list">
+            {Object.keys(seatAgentDrafts).sort((a, b) => a.charCodeAt(0) - b.charCodeAt(0)).map((code) => <div className="seat-nickname-field seat-config-row" key={code}>
+              <span className="seat-config-code"><strong>席位 {code}</strong><small>{seatAgentDrafts[code] ? AGENTS[seatAgentDrafts[code]].model : ''}</small></span>
+              <select aria-label={`席位 ${code} 的当前 AI`} value={seatAgentDrafts[code]} onChange={(event) => setSeatAgentDrafts((current) => ({ ...current, [code]: event.target.value as AgentId }))}>
+                {PRESET_AGENTS.map((id) => <option key={id} value={id} disabled={Object.entries(seatAgentDrafts).some(([otherCode, agentId]) => otherCode !== code && agentId === id)}>{AGENTS[id].model}</option>)}
+              </select>
+              <input aria-label={`席位 ${code} 的昵称`} maxLength={12} value={seatNicknameDrafts[code] || ''} placeholder="昵称，如：老弟" onChange={(event) => setSeatNicknameDrafts((current) => ({ ...current, [code]: event.target.value }))} />
+              <input aria-label={`席位 ${code} 的角色`} maxLength={20} value={seatRoleDrafts[code] || ''} placeholder="可选：质疑者、取证者、风控…" onChange={(event) => setSeatRoleDrafts((current) => ({ ...current, [code]: event.target.value }))} />
+              <select className={`seat-side-select ${seatSideDrafts[code] || 'neutral'}`} aria-label={`席位 ${code} 的辩论阵营`} value={seatSideDrafts[code] || ''} onChange={(event) => setSeatSideDrafts((current) => ({ ...current, [code]: event.target.value as DebateSide | '' }))}><option value="">中立</option><option value="red">红方</option><option value="blue">蓝方</option></select>
+              <label className="seat-recorder-choice"><input type="radio" name="meeting-recorder" aria-label={`指定席位 ${code} 为记录人`} checked={recorderDraft === code} onChange={() => setRecorderDraft(code)} /><span>记录人</span></label>
+            </div>)}
           </div>
-          <DialogFooter><button type="button" className="send-button" disabled={working} onClick={saveSeatNicknames}><Check size={16} />保存昵称</button></DialogFooter>
+          <DialogFooter><button type="button" className="send-button" disabled={working} onClick={saveSeatConfig}><Check size={16} />保存席位设置</button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!onboardingAgentId} onOpenChange={(open) => { if (!open) setOnboardingAgentId(null) }}>
+        <DialogContent className="aibs-dialog seat-onboarding-dialog">
+          <DialogHeader>
+            <DialogTitle>{onboardingAgentId ? `检查 ${AGENTS[onboardingAgentId].model} 是否可提问` : '检查席位'}</DialogTitle>
+            <DialogDescription>无需 API Key。判断依据是原网页中是否存在可见、可编辑且有发送控件的对话框，而不是是否显示“已登录”。需要登录时请登录或注册；Google AI 等免登录也能提问的页面，不强制登录。</DialogDescription>
+          </DialogHeader>
+          {onboardingAgentId && <div className="seat-onboarding-body">
+            <div className={`seat-onboarding-state ${seatAvailabilityFor(onboardingAgentId, providerConfigs[onboardingAgentId], helperConnected, helperStatuses, manualReady).status}`} role="status">
+              {helperConnected ?
+                <span>{seatAvailabilityFor(onboardingAgentId, providerConfigs[onboardingAgentId], helperConnected, helperStatuses, manualReady).reason || '检测助手已连接，正在等待网页状态。'}</span>
+                : <span>纯网页无法读取其他标签页。请在刚打开的原网页中确认：你能点击对话框、输入问题，并看到发送入口。</span>}
+            </div>
+            {!helperConnected && <details className="helper-installation">
+              <summary>想要自动提问？改用完整浏览器插件</summary>
+              <ol>
+                <li>在项目目录运行 <code>npm run build:extension</code>。</li>
+                <li>打开 <code>edge://extensions</code> 或 <code>chrome://extensions</code>，开启“开发人员模式”。</li>
+                <li>点击“加载已解压的扩展”，选择项目中的 <code>dist-extension</code> 文件夹。</li>
+                <li>点击浏览器工具栏中的“AI头脑风暴”图标，使用完整插件工作台，无需 API Key。</li>
+              </ol>
+            </details>}
+          </div>}
+          <DialogFooter>
+            <button type="button" className="secondary-button" onClick={() => { if (onboardingAgentId) openAgent(onboardingAgentId) }}><ExternalLink size={15} />重新打开原网页</button>
+            {!helperConnected && <button type="button" className="send-button" onClick={confirmOnboardedSeat}><Check size={16} />我已看到可提问对话框</button>}
+            {helperConnected && <button type="button" className="send-button" disabled><LoaderCircle size={16} className="spin" />等待自动检测</button>}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <PluginInstallGuide
+        open={pluginGuideOpen}
+        onOpenChange={(open) => {
+          setPluginGuideOpen(open)
+          if (!open) localStorage.setItem('aibs-plugin-guide-dismissed-v1', '1')
+        }}
+        onContinue={() => {
+          setPluginGuideOpen(false)
+          localStorage.setItem('aibs-plugin-guide-dismissed-v1', '1')
+        }}
+      />
+
+      <Dialog open={!!manualAnswerDraft} onOpenChange={(open) => { if (!open) setManualAnswerDraft(null) }}>
+        <DialogContent className="aibs-dialog manual-answer-dialog">
+          <DialogHeader>
+            <DialogTitle>录入 {manualAnswerDraft ? AGENTS[manualAnswerDraft.agentId].model : ''} 回答</DialogTitle>
+            <DialogDescription>粘贴你在原网页中实际获得的回答。内容会保存到当前轮次，并纳入后续讨论上下文。</DialogDescription>
+          </DialogHeader>
+          <div className="manual-answer-source">
+            <span>本轮问题</span>
+            <p>{manualAnswerDraft?.prompt}</p>
+            <div>
+              <button type="button" className="secondary-button" onClick={() => { if (manualAnswerDraft) void navigator.clipboard.writeText(manualAnswerDraft.prompt).then(() => setNotice('本轮问题已复制。')) }}><Copy size={14} />复制问题</button>
+              <button type="button" className="secondary-button" onClick={() => { if (manualAnswerDraft) openAgent(manualAnswerDraft.agentId) }}><ExternalLink size={14} />打开原网页</button>
+            </div>
+          </div>
+          <textarea className="manual-answer-input" aria-label="手动回答内容" autoFocus placeholder="粘贴真实回答，支持 Markdown…" value={manualAnswerDraft?.text || ''} onChange={(event) => setManualAnswerDraft((current) => current ? { ...current, text: event.target.value } : current)} />
+          <DialogFooter>
+            <button type="button" className="secondary-button" onClick={() => setManualAnswerDraft(null)}>取消</button>
+            <button type="button" className="send-button" disabled={!manualAnswerDraft?.text.trim()} onClick={() => void saveManualAnswer()}><Check size={16} />保存到本轮</button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 
       <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
         <DialogContent className="aibs-dialog">
-          <DialogHeader><DialogTitle>工作台设置</DialogTitle><DialogDescription>项目、话题和三种模式的讨论保存在当前浏览器的 IndexedDB 中，不会自动上传。</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>工作台设置</DialogTitle><DialogDescription>项目、话题、两种工作模式的讨论和投票记录保存在当前浏览器的 IndexedDB 中，不会自动上传。</DialogDescription></DialogHeader>
           <div className="settings-shortcut"><label htmlFor="send-shortcut">发送快捷键</label><select id="send-shortcut" aria-label="发送快捷键" value={sendShortcut} onChange={(event) => { const value = event.target.value as 'enter' | 'ctrl-enter'; setSendShortcut(value); localStorage.setItem('aibs-send-shortcut', value) }}><option value="enter">Enter 发送，Shift+Enter 换行</option><option value="ctrl-enter">Ctrl / ⌘ + Enter 发送</option></select></div>
           <div className="settings-storage"><HardDrive size={20} /><div><strong>本地研究数据</strong><span>{projects.length} 个项目，{topics.length} 个话题，{topics.reduce((sum, topic) => sum + topic.rounds.length, 0)} 轮讨论</span></div></div>
           <DialogFooter className="settings-actions">

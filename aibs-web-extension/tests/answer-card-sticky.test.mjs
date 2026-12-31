@@ -56,6 +56,20 @@ try {
   })
   assert.ok(Math.abs(sticky.headerTop - sticky.rootTop) <= 2, `卡片头未吸顶：${JSON.stringify(sticky)}`)
   assert.ok(sticky.cardBottom > sticky.rootTop + 100, '测试滚动已经越过当前卡片。')
+  const peerHeaders = await card.locator('xpath=ancestor::div[contains(concat(" ", normalize-space(@class), " "), " answers-grid ")][1]').locator('.answer-card').evaluateAll((cards) => {
+    const rootTop = document.querySelector('.conversation-scroll').getBoundingClientRect().top
+    return cards.map((element) => ({
+      agent: element.getAttribute('data-agent'),
+      headerTop: element.querySelector('.answer-header').getBoundingClientRect().top,
+      rootTop,
+      cardBottom: element.getBoundingClientRect().bottom,
+    }))
+  })
+  assert.ok(peerHeaders.length > 1, '本轮需要至少两张回答卡片来验证共同吸顶。')
+  peerHeaders.forEach((peer) => {
+    assert.ok(Math.abs(peer.headerTop - peer.rootTop) <= 2, `其他席位卡片头提前消失：${JSON.stringify(peer)}`)
+    assert.ok(peer.cardBottom > peer.rootTop + 100, `席位吸顶范围未覆盖长回答：${JSON.stringify(peer)}`)
+  })
   await workspace.screenshot({ path: 'test-results/answer-header-sticky.png' })
 
   await card.getByRole('button', { name: '收起 ChatGPT 回答', exact: true }).click()
@@ -69,7 +83,7 @@ try {
     const expandRect = expand.getBoundingClientRect()
     return expandRect.top >= footerRect.top && expandRect.bottom <= footerRect.bottom + 1
   })
-  assert.equal(actionsInOneRow, true, '展开阅读全文没有与原网页、复制合并为同一行。')
+  assert.equal(actionsInOneRow, true, '展开按钮没有与原网页、复制合并为同一行。')
   const previewHeight = await card.locator('.answer-content').evaluate((element) => element.getBoundingClientRect().height)
   assert.ok(previewHeight <= 145, `收起后的内容过高：${previewHeight}`)
   await workspace.screenshot({ path: 'test-results/answer-card-collapsed.png' })
@@ -93,7 +107,7 @@ try {
   assert.equal(await card.evaluate((element) => element.classList.contains('collapsed')), false)
 
   await card.getByRole('button', { name: '收起 ChatGPT 回答', exact: true }).click()
-  const previewButton = card.getByRole('button', { name: '展开阅读全文', exact: true })
+  const previewButton = card.getByRole('button', { name: '展开', exact: true })
   await previewButton.waitFor()
   await previewButton.click()
   await card.locator('.answer-expand-preview').waitFor({ state: 'detached' })
@@ -165,7 +179,7 @@ try {
   await scroller.evaluate((element, top) => element.scrollTo({ top, behavior: 'instant' }), originalTop)
   assert.deepEqual(errors, [], '浏览器控制台存在错误。')
   assert.deepEqual(missing, [], '页面存在 404 请求。')
-  console.log(JSON.stringify({ result: 'PASS', stickyHeader: true, collapsedStickyHeader: true, headerCollapseAndExpand: true, collapsedActionsOneRow: true, previewExpand: true, readingModeToggle: true, stickyReadingSeatSwitch: true, singleReadingCard: true, roundCollapseAll: true, roundExpandAll: true, noRoundSummary: true, tableFullWidth: true, tableReadableFontSize: true, tableHeaderBodyMerged: true, tableColumnsAligned: true, consoleErrors: errors.length, notFound: missing.length }, null, 2))
+  console.log(JSON.stringify({ result: 'PASS', stickyHeader: true, allRoundHeadersSticky: true, collapsedStickyHeader: true, headerCollapseAndExpand: true, collapsedActionsOneRow: true, previewExpand: true, readingModeToggle: true, stickyReadingSeatSwitch: true, singleReadingCard: true, roundCollapseAll: true, roundExpandAll: true, noRoundSummary: true, tableFullWidth: true, tableReadableFontSize: true, tableHeaderBodyMerged: true, tableColumnsAligned: true, consoleErrors: errors.length, notFound: missing.length }, null, 2))
 } finally {
   await browser.close()
 }

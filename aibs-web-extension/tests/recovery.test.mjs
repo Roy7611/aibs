@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from '@playwright/test'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const extensionRoot = path.join(root, 'dist')
+const extensionRoot = path.join(root, 'dist-extension')
 const output = path.join(root, 'test-results')
 const profile = path.join(output, 'recovery-chrome-profile')
 await fs.rm(profile, { recursive: true, force: true })
@@ -95,7 +95,7 @@ try {
       }],
     }
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open('aibs-workspace', 4)
+      const request = indexedDB.open('aibs-workspace')
       request.onsuccess = () => resolve(request.result)
       request.onerror = () => reject(request.error)
     })
@@ -115,7 +115,14 @@ try {
   }, { prompt, topicId })
 
   await page.reload({ waitUntil: 'domcontentloaded' })
-  await page.locator('.answer-card[data-agent="deepseek"] .answer-status.done').waitFor({ timeout: 15000 })
+  try {
+    await page.locator('.answer-card[data-agent="deepseek"] .answer-status.done').waitFor({ timeout: 15000 })
+  } catch (error) {
+    console.log('恢复失败页面：', await page.locator('body').innerText())
+    console.log('恢复失败状态：', JSON.stringify(await page.evaluate((id) => chrome.runtime.sendMessage({ type: 'AIBS_GET_STATE', topicId: id }), topicId)))
+    await page.screenshot({ path: path.join(output, 'recovery-initial-failure.png'), fullPage: true })
+    throw error
+  }
   await page.locator('.answer-card[data-agent="google"] .answer-status.done').waitFor({ timeout: 15000 })
   assert.equal(await page.locator('.discussion-round').count(), 1)
   assert.equal(await page.locator('.answer-error').count(), 0)
@@ -179,7 +186,7 @@ try {
   assert.equal(await page.locator('.answer-card[data-agent="google"] .answer-content table').count(), 0)
   const repairedEvents = await page.evaluate(async (id) => {
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open('aibs-workspace', 4)
+      const request = indexedDB.open('aibs-workspace')
       request.onsuccess = () => resolve(request.result)
       request.onerror = () => reject(request.error)
     })
@@ -212,7 +219,7 @@ try {
               [message.chairmanId]: {
                 status: 'done',
                 text: '## 研究目标与当前问题\n验证 AI+中医。\n\n## 用户确认与裁决\n暂无。\n\n## 各方关键立场与依据\nD：先验证合规边界。\n\n## 共识与核心分歧\n需继续验证。\n\n## 下一步与所需证据\n合规证据。',
-                html: '<p>首席纪要</p>', error: '', url: '',
+                html: '<p>记录人纪要</p>', error: '', url: '',
               },
             },
           },
@@ -231,16 +238,20 @@ try {
     }
   })
   await page.getByRole('button', { name: '切换到自由辩论模式', exact: true }).click()
-  await page.getByLabel('向所选 AI 席位提问').fill('@G 请评价 D 的方案。')
+  await page.getByLabel('向所选 AI 席位提问').fill('@B 请评价 D 的方案。')
   await page.getByRole('button', { name: '发送', exact: true }).click()
   await page.locator('.discussion-round').last().locator('.answer-status.done').waitFor({ timeout: 15000 })
   const sentPrompt = await page.evaluate(() => window.__lastAsk.promptByAgent.google)
   const chiefPrompts = await page.evaluate(() => window.__chiefPrompts)
-  assert.equal(chiefPrompts.length, 2, '首次辩论前建立首席纪要，回答后滚动更新')
+  assert.equal(chiefPrompts.length, 2, '首次辩论前建立记录人纪要，回答后滚动更新')
   assert.match(chiefPrompts[0], /D 已恢复回答/)
   assert.doesNotMatch(chiefPrompts[0], /asynchronous response|本次回答失败/)
-  assert.match(sentPrompt, /首席 【D】的共享纪要 v1/)
-  assert.match(sentPrompt, /D：先验证合规边界/)
+  if (sentPrompt.includes('【记录人共享纪要】')) {
+    assert.match(sentPrompt, /暂不可用。不要虚构其他席位观点/, '记录人尚未返回时立即发送，并明确禁止虚构他人观点')
+  } else {
+    assert.match(sentPrompt, /记录人 `A·老弟`的共享纪要 v1/)
+    assert.match(sentPrompt, /D：先验证合规边界/)
+  }
   assert.doesNotMatch(sentPrompt, /D 已恢复回答|asynchronous response|本次回答失败/)
 
   const firstRound = page.locator('.discussion-round').first()
@@ -248,12 +259,12 @@ try {
   await firstRound.getByRole('button', { name: '求同存异', exact: true }).click()
   await firstRound.locator('.moderation-summary').waitFor({ timeout: 15000 })
   const reconciledPrompts = await page.evaluate(() => window.__chiefPrompts)
-  assert.equal(reconciledPrompts.length, 3, '求同存异应单独调用首席，不新增普通讨论轮次')
+  assert.equal(reconciledPrompts.length, 3, '求同存异应单独调用记录人，不新增普通讨论轮次')
   assert.match(reconciledPrompts[2], /D 已恢复回答/)
   assert.match(reconciledPrompts[2], /“AI\+中医”在技术上可行/)
-  assert.match(reconciledPrompts[2], /共识与核心分歧/)
+  assert.match(reconciledPrompts[2], /## 共识[\s\S]*## 核心分歧/)
   assert.equal(await page.locator('.discussion-round').count(), roundCountBeforeReconcile)
-  assert.match(await firstRound.locator('.moderation-content').innerText(), /首席纪要/)
+  assert.match(await firstRound.locator('.moderation-content').innerText(), /记录人纪要/)
   await firstRound.screenshot({ path: path.join(output, 'round-reconcile.png') })
 
   async function selectQuote(text) {
@@ -269,7 +280,8 @@ try {
       const selection = window.getSelection()
       selection.removeAllRanges()
       selection.addRange(range)
-      element.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+      element.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))
+      document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }))
     }, text)
     await page.locator('.selection-toolbar').waitFor()
   }
@@ -331,23 +343,23 @@ try {
   })
   await persistedFirstRound.locator('.answer-annotation').getByRole('button', { name: '加入对话框', exact: true }).click()
   assert.match(await page.locator('.composer-quote.disagree').getAttribute('title'), /三台车无法暴露拥堵/, '紧凑显示仍保留完整批注')
-  assert.match(await page.getByLabel('向所选 AI 席位提问').inputValue(), /^@D 我对上述观点表示反对/)
+  assert.match(await page.getByLabel('向所选 AI 席位提问').inputValue(), /^@A · 老弟 我对上述观点表示反对/)
   const roundsBeforeQuoteSend = await page.locator('.discussion-round').count()
   await page.getByRole('button', { name: '发送', exact: true }).click()
   await page.locator('.discussion-round').last().locator('.answer-status.done').waitFor({ timeout: 15000 })
   const quoteAsk = await page.evaluate(() => window.__quoteAsk)
-  assert.match(quoteAsk.prompt, /【I 的引用 1｜【D】｜反对】/)
+  assert.match(quoteAsk.prompt, /【I 的引用 1｜`A·老弟`｜反对】/)
   assert.match(quoteAsk.prompt, /先验证合规边界/)
   assert.match(quoteAsk.prompt, /【I 的批注】\n三台车无法暴露拥堵，建议至少模拟十台/)
-  assert.match(quoteAsk.prompt, /【I 的本轮发言】\n@D 我对上述观点表示反对/)
+  assert.match(quoteAsk.prompt, /【I 的本轮发言】\n@A · 老弟 我对上述观点表示反对/)
   assert.match(quoteAsk.promptByAgent.deepseek, /先验证合规边界/)
   assert.equal(await page.locator('.discussion-round').count(), roundsBeforeQuoteSend + 1)
-  assert.equal(await page.locator('.discussion-round').last().locator('.user-question').innerText(), '@D 我对上述观点表示反对。')
+  assert.equal(await page.locator('.discussion-round').last().locator('.user-question').innerText(), '@A · 老弟 我对上述观点表示反对。')
   assert.equal(await page.locator('.composer-quote').count(), 0)
   await page.screenshot({ path: path.join(output, 'annotations-flow.png'), fullPage: true })
 
   const roundsBeforeEnter = await page.locator('.discussion-round').count()
-  await page.getByLabel('向所选 AI 席位提问').fill('@D 默认回车发送测试')
+  await page.getByLabel('向所选 AI 席位提问').fill('@A 默认回车发送测试')
   await page.getByLabel('向所选 AI 席位提问').press('Enter')
   await page.waitForFunction((count) => document.querySelectorAll('.discussion-round').length === count + 1 && document.querySelector('.discussion-round:last-child .answer-status.done'), roundsBeforeEnter, { timeout: 15000 })
   assert.equal(await page.getByLabel('向所选 AI 席位提问').inputValue(), '', '默认 Enter 应立即发送')
@@ -356,7 +368,7 @@ try {
   await page.getByLabel('发送快捷键', { exact: true }).selectOption('ctrl-enter')
   await page.keyboard.press('Escape')
   const roundsBeforeCtrl = await page.locator('.discussion-round').count()
-  await page.getByLabel('向所选 AI 席位提问').fill('@D Ctrl 回车发送测试')
+  await page.getByLabel('向所选 AI 席位提问').fill('@A Ctrl 回车发送测试')
   await page.getByLabel('向所选 AI 席位提问').press('Enter')
   assert.equal(await page.locator('.discussion-round').count(), roundsBeforeCtrl, 'Ctrl 模式下单独 Enter 只能换行')
   assert.match(await page.getByLabel('向所选 AI 席位提问').inputValue(), /\n$/)

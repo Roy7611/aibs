@@ -53,7 +53,7 @@ try {
       selectedAgentIds: ['deepseek'], seatOrder: ['deepseek'], activeStage: 'think', chairmanId: 'deepseek', deliveries: {}, rounds,
     }
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open('aibs-workspace', 4)
+      const request = indexedDB.open('aibs-workspace')
       request.onsuccess = () => resolve(request.result)
       request.onerror = () => reject(request.error)
     })
@@ -90,38 +90,75 @@ try {
   })
 
   const initial = await geometry()
-  assert.ok(initial.treeScrollHeight > initial.treeClientHeight, '多轮次时只有轮次列表应产生内部滚动')
-  assert.ok(initial.topTop >= initial.outlineTop, '回到顶部必须留在导航可视区顶部')
-  assert.ok(initial.bottomBottom <= initial.outlineBottom + 1, '滚到底部必须留在导航可视区底部')
-  assert.equal(initial.bottomClickable, true, '滚到底部不得被输入框或其他内容遮挡')
+  assert.ok(initial.treeScrollHeight <= initial.treeClientHeight + 1, '40 轮时轮次列表也不应产生内部滚动')
+  assert.equal(await page.locator('.content-outline').evaluate((element) => getComputedStyle(element).overflow), 'visible')
+  assert.equal(await page.locator('.outline-tree').evaluate((element) => getComputedStyle(element).overflowY), 'visible')
+  const compactNumber = await page.locator('.outline-round-number').first().evaluate((element) => {
+    const rect = element.getBoundingClientRect()
+    const rowRect = element.closest('.outline-round-question').getBoundingClientRect()
+    return { width: rect.width, height: rect.height, rowHeight: rowRect.height, borderRadius: getComputedStyle(element).borderRadius }
+  })
+  assert.equal(compactNumber.width, 22, '圆形序号宽度应为 22px')
+  assert.equal(compactNumber.height, compactNumber.width, '圆形序号必须宽高一致')
+  assert.equal(compactNumber.borderRadius, '50%')
+  assert.ok(compactNumber.rowHeight <= 26, '普通轮次行高不应超过 26px')
 
-  await page.locator('.outline-tree').evaluate((element) => { element.scrollTop = element.scrollHeight })
-  const scrolled = await geometry()
-  assert.equal(scrolled.bottomBottom, initial.bottomBottom, '轮次列表滚动时底部按钮不得移动')
-  assert.equal(scrolled.topTop, initial.topTop, '轮次列表滚动时顶部按钮不得移动')
-  await page.locator('.content-outline').screenshot({ path: path.join(output, 'outline-overflow-fixed.png') })
-
-  const scroller = page.locator('.conversation-scroll')
   await bottomButton.click()
   await page.waitForFunction(() => {
     const element = document.querySelector('.conversation-scroll')
     return element && Math.abs(element.scrollTop - (element.scrollHeight - element.clientHeight)) <= 2
   })
-  assert.equal((await geometry()).bottomClickable, true, '正文滚到底部后导航按钮仍应可见可点')
+  const atBottom = await geometry()
+  assert.equal(atBottom.bottomClickable, true, '正文滚到底部后，最后的轮次和底部按钮应可见可点')
+  assert.ok(atBottom.bottomBottom <= await page.evaluate(() => window.innerHeight) + 1, '底部按钮应进入屏幕可视区域')
+  await page.screenshot({ path: path.join(output, 'outline-page-bottom.png') })
   await topButton.click()
   await page.waitForFunction(() => {
     const element = document.querySelector('.conversation-scroll')
     return element && element.scrollTop <= 2
   })
 
+  await page.evaluate(async () => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('aibs-workspace')
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    const topic = await new Promise((resolve, reject) => {
+      const request = db.transaction(['topics'], 'readonly').objectStore('topics').get('outline-overflow-topic')
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    topic.rounds = topic.rounds.slice(0, 13)
+    topic.updatedAt = new Date().toISOString()
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(['topics'], 'readwrite')
+      tx.objectStore('topics').put(topic)
+      tx.oncomplete = () => resolve()
+      tx.onerror = () => reject(tx.error)
+    })
+    db.close()
+  })
+  await page.reload()
+  await page.locator('.outline-round').nth(12).waitFor()
+  assert.equal(await page.locator('.outline-round').count(), 13, '短列表测试应保留 13 个轮次')
+  assert.equal(await page.locator('.outline-title').count(), 0, '重复的内容导航标题行应被移除')
+  const fitted = await geometry()
+  assert.ok(fitted.treeScrollHeight <= fitted.treeClientHeight + 1, '轮次未超出可视高度时不应产生内部滚动')
+  assert.ok(fitted.outlineBottom - fitted.bottomBottom <= 16, '底部按钮之后只应保留少量内边距，不应出现长条空白')
+  await page.screenshot({ path: path.join(output, 'outline-fit-content.png') })
+
   assert.deepEqual(errors, [])
   assert.deepEqual(missing, [])
   console.log(JSON.stringify({
     result: 'PASS',
     rounds: 40,
-    independentTreeScroll: true,
-    topButtonPinned: true,
-    bottomButtonPinned: true,
+    shortRounds: 13,
+    naturalPageScroll: true,
+    noInnerScrollbar: true,
+    compactCircularNumbers: true,
+    fitContent: true,
+    redundantTitleRemoved: true,
     bottomReached: true,
     topReached: true,
     consoleErrors: errors.length,

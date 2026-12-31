@@ -1,18 +1,20 @@
 {
   "manifest_version": 3,
-  "name": "AI头脑风暴",
-  "version": "0.3.0",
-  "description": "多智能体圆桌会议：默认 DeepSeek 与 Kimi，可添加豆包、通义千问、腾讯元宝、ChatGPT、Claude、Google AI 和 Gemini 席位。",
+  "default_locale": "zh_CN",
+  "name": "__MSG_extensionName__",
+  "version": "0.4.1",
+  "description": "__MSG_extensionDescription__",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
     "48": "icons/icon-48.png",
     "128": "icons/icon-128.png"
   },
-  "permissions": ["tabs", "storage", "sidePanel", "scripting"],
+  "permissions": ["tabs", "storage", "sidePanel", "scripting", "webNavigation"],
   "host_permissions": [
     "https://chat.deepseek.com/*",
     "https://www.kimi.com/*",
+    "https://kimi.com/*",
     "https://kimi.moonshot.cn/*",
     "https://www.doubao.com/*",
     "https://doubao.com/*",
@@ -29,7 +31,7 @@
     "service_worker": "background.js"
   },
   "action": {
-    "default_title": "打开 AI头脑风暴工作台",
+    "default_title": "__MSG_extensionActionTitle__",
     "default_icon": {
       "16": "icons/icon-16.png",
       "32": "icons/icon-32.png",
@@ -45,6 +47,7 @@
       "matches": [
         "https://chat.deepseek.com/*",
         "https://www.kimi.com/*",
+        "https://kimi.com/*",
         "https://kimi.moonshot.cn/*",
         "https://www.doubao.com/*",
         "https://doubao.com/*",

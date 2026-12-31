@@ -43,7 +43,6 @@ async function currentRound() {
 try {
   await workspace.goto(`chrome-extension://${extensionId}/workspace/index.html`)
   let topicId = ''
-  let diagnosis
   let think = null
   if (reuseTopicId) {
     topicId = reuseTopicId
@@ -55,12 +54,6 @@ try {
     await workspace.getByText('从一个值得想清楚的问题开始').waitFor()
     topicId = await workspace.evaluate(() => localStorage.getItem('aibs-active-topic'))
   }
-  diagnosis = await workspace.evaluate((id) => chrome.runtime.sendMessage({
-    type: 'AIBS_DIAGNOSE', topicId: id, agentIds: ['deepseek', 'kimi'],
-  }), topicId)
-  console.log(JSON.stringify({ step: 'diagnosis', topicId, diagnosis }, null, 2))
-  assert.equal(diagnosis.ok, true, `真实网页未就绪：${JSON.stringify(diagnosis)}`)
-
   if (!reuseTopicId) {
     const thinkQuestion = '研发四向车调度原型时，应先优化任务分配还是路径规划？请独立选择其一，给出两条理由和一项验证指标，控制在250字内。'
     await send(thinkQuestion)
@@ -72,19 +65,19 @@ try {
   const previousModerationCount = await workspace.locator('.moderation-summary').count()
 
   await workspace.getByRole('button', { name: '切换到自由辩论模式', exact: true }).click()
-  await workspace.getByText('首席纪要 · D', { exact: true }).waitFor()
+  await workspace.getByText('记录人 老弟 · 会议纪要', { exact: true }).waitFor()
   const debateQuestion = process.env.AIBS_DEBATE_QUESTION || '请针对对方上一轮的选择和理由进行回应：指出一个你不同意的点和一条依据；若对方改变了你的判断，请明确说明。不要重复自己的原答案，控制在220字内。'
   if (!readOnly) await send(debateQuestion)
   const debate = await currentRound()
   assert.equal(Object.keys(debate.answers).length, 2)
   assert.ok(Object.values(debate.answers).every((answer) => answer.text && !answer.error), JSON.stringify(debate))
   assert.ok(debate.moderation, `未生成主持小结：${debate.notice}`)
-  for (const heading of ['研究目标与当前问题', '用户确认与裁决', '各方关键立场与依据', '共识与核心分歧', '下一步与所需证据']) assert.ok(debate.moderation.includes(heading), `首席纪要缺少“${heading}”：${debate.moderation}`)
+  for (const heading of ['研究目标与当前问题', '用户确认与裁决', '各方关键立场与依据', '共识与核心分歧', '下一步与所需证据']) assert.ok(debate.moderation.includes(heading), `记录人纪要缺少“${heading}”：${debate.moderation}`)
   assert.ok(!debate.moderation.includes('本轮没有新增信息'), `主持小结出现前后矛盾：${debate.moderation}`)
 
   const stored = await workspace.evaluate(async (id) => {
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open('aibs-workspace', 4)
+      const request = indexedDB.open('aibs-workspace')
       request.onsuccess = () => resolve(request.result)
       request.onerror = () => reject(request.error)
     })

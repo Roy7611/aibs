@@ -31,7 +31,7 @@ try {
   await page.evaluate(async (title) => {
     const topicId = localStorage.getItem('aibs-active-topic') || 'default'
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open('aibs-workspace', 4)
+      const request = indexedDB.open('aibs-workspace')
       request.onsuccess = () => resolve(request.result)
       request.onerror = () => reject(request.error)
     })
@@ -61,7 +61,7 @@ try {
           ok: true,
           round: {
             id: `chief-${Date.now()}-${Math.random()}`, prompt: message.prompt, createdAt: new Date().toISOString(), attachments: [],
-            answers: { [message.chairmanId]: { status: 'done', text: '## 研究目标与当前问题\n首席纪要。\n\n## 用户确认与裁决\n暂无。\n\n## 各方关键立场与依据\n暂无。\n\n## 共识与核心分歧\n暂无。\n\n## 下一步与所需证据\n继续验证。', html: '<p>首席纪要</p>', error: '', url: '' } },
+            answers: { [message.chairmanId]: { status: 'done', text: '## 研究目标与当前问题\n记录人纪要。\n\n## 用户确认与裁决\n暂无。\n\n## 各方关键立场与依据\n暂无。\n\n## 共识与核心分歧\n暂无。\n\n## 下一步与所需证据\n继续验证。', html: '<p>记录人纪要</p>', error: '', url: '' } },
           },
         })
       }
@@ -78,16 +78,29 @@ try {
   })
 
   async function ask(question, mode = 'think') {
-    if (mode !== 'think') {
-      const label = mode === 'debate' ? '切换到自由辩论模式' : '切换到投票表决模式'
-      await page.getByRole('button', { name: label, exact: true }).click()
-    }
+    if (mode === 'debate') await page.getByRole('button', { name: '切换到自由辩论模式', exact: true }).click()
     const expectedCount = await page.evaluate(() => window.__goalAsks.length + 1)
-    const sendName = mode === 'vote' ? '发起投票' : '发送'
-    await page.getByLabel('向所选 AI 席位提问').fill(question)
-    await page.getByRole('button', { name: sendName, exact: true }).click()
+    if (mode === 'vote') {
+      await page.getByRole('button', { name: '待裁决问题', exact: true }).click()
+      const panel = page.locator('.topic-issues-sheet')
+      await panel.getByRole('button', { name: '添加问题', exact: true }).click()
+      const issueNumber = await panel.locator('.minutes-issue').count()
+      await panel.getByLabel(`问题 ${issueNumber} 标题`).fill(question)
+      await panel.getByRole('button', { name: '保存问题', exact: true }).click()
+      await page.waitForFunction(() => [...document.querySelectorAll('button')].some((button) => button.textContent === '保存问题' && button.disabled))
+      await page.keyboard.press('Escape')
+      await panel.waitFor({ state: 'hidden' })
+      await page.getByLabel('向所选 AI 席位提问').fill('/投票表决')
+      await page.getByRole('button', { name: '发送', exact: true }).click()
+      const picker = page.getByRole('dialog', { name: '选择表决问题', exact: true })
+      await picker.locator('.vote-issue-choice').filter({ hasText: question }).click()
+      await picker.waitFor({ state: 'hidden' })
+    } else {
+      await page.getByLabel('向所选 AI 席位提问').fill(question)
+      await page.getByRole('button', { name: '发送', exact: true }).click()
+    }
     await page.waitForFunction((count) => window.__goalAsks.length >= count, expectedCount)
-    await page.getByRole('button', { name: sendName, exact: true }).waitFor({ timeout: 15000 })
+    await page.getByRole('button', { name: '发送', exact: true }).waitFor({ timeout: 15000 })
   }
 
   const genericQuestion = '你们各自发表意见和看法'
@@ -115,8 +128,8 @@ try {
   const followUp = asks[1].promptByAgent.deepseek
   assert.equal(followUp, '【I（用户）的本轮问题】\n继续分析最关键的验证步骤', '连续独立追问只发送本轮新问题')
   assert.doesNotMatch(followUp, /deepseek 的回答|【独立上下文】|【回答要求】/, '不得把席位自己的旧回答和固定要求重复发回')
-  assert.match(asks[4].promptByAgent.deepseek, /【共享纪要引用】/)
-  assert.doesNotMatch(asks[4].promptByAgent.deepseek, /【首席 【D】的共享纪要/)
+  assert.match(asks[4].promptByAgent.deepseek, /【记录人 `A·老弟`的共享纪要/)
+  assert.doesNotMatch(asks[4].promptByAgent.deepseek, /【共享纪要引用】/)
   assert.notEqual(asks[0].promptByAgent.deepseek, genericQuestion, '独立首轮不得只发送泛化问题')
   assert.match(asks[0].promptByAgent.deepseek, /【研究目标】[\s\S]*【I（用户）的本轮问题】/)
   assert.deepEqual(errors, [])
@@ -127,7 +140,7 @@ try {
     topicGoalPersistsWithoutResending: true,
     continuousThinkSkipsRepeatedSetup: true,
     ownAnswerNotEchoedBack: true,
-    unchangedBriefSentByReference: true,
+    updatedRecorderBriefSentInFull: true,
     originalQuestionPreserved: true,
     consoleErrors: errors.length,
   }, null, 2))

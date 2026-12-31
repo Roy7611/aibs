@@ -113,7 +113,9 @@ try {
 
   await navigation
   assert.ok(kimiPage.url().startsWith('https://www.kimi.com/'), '应找到扩展复用的 Kimi 网页')
-  assert.deepEqual(await kimiPage.evaluate(() => window.__prompts), [prompt], '自动恢复连接不得重复发送问题')
+  const sentPrompts = await kimiPage.evaluate(() => window.__prompts)
+  assert.equal(sentPrompts.length, 1, '自动恢复连接不得重复发送问题')
+  assert.match(sentPrompts[0], /【I（用户）的本轮问题】\n验证后台标签页自动恢复连接。/)
 
   const history = await page.evaluate(() => window.__activationHistory)
   const kimiActivation = history.findIndex((item) => item.tabId === kimiTabId)

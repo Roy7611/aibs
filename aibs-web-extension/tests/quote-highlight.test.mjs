@@ -49,7 +49,7 @@ try {
       }],
     }
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open('aibs-workspace', 4)
+      const request = indexedDB.open('aibs-workspace')
       request.onsuccess = () => resolve(request.result)
       request.onerror = () => reject(request.error)
     })
@@ -81,7 +81,13 @@ try {
     document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }))
   })
   await page.locator('.selection-toolbar').waitFor()
-  assert.equal(await page.locator('.selection-toolbar > button').count(), 4)
+  assert.equal(await page.locator('.selection-toolbar > button').count(), 9)
+  assert.deepEqual(await page.locator('.selection-toolbar > button').allInnerTexts(), ['添加到对话框', '开新话题', '赞同', '反对', '质疑', '批注', '追问', '解释', '求证'])
+  const stanceColors = await page.locator('.selection-toolbar').evaluate((toolbar) => ({
+    disagree: getComputedStyle(toolbar.querySelector('button.disagree')).color,
+    challenge: getComputedStyle(toolbar.querySelector('button.challenge')).color,
+  }))
+  assert.notEqual(stanceColors.challenge, stanceColors.disagree, '质疑必须使用不同于反对的独立颜色')
   assert.equal(await page.getByRole('button', { name: '更多研究操作', exact: true }).count(), 0)
   const activeHighlightCount = () => page.locator('.selection-highlight').count()
   assert.ok(await activeHighlightCount() > 0, '菜单出现时必须显示原文选区的临时高亮')
@@ -108,6 +114,15 @@ try {
   await page.evaluate(() => {
     const original = chrome.runtime.sendMessage.bind(chrome.runtime)
     chrome.runtime.sendMessage = (message) => {
+      if (message.type === 'AIBS_SYNTHESIZE') {
+        return Promise.resolve({
+          ok: true,
+          round: {
+            id: 'quote-reply-minutes', prompt: message.prompt, createdAt: new Date().toISOString(), attachments: [],
+            answers: { [message.chairmanId]: { status: 'done', text: '## 研究目标与当前问题\n收窄研发场景。\n\n## 用户确认与裁决\n暂无。\n\n## 各方关键立场与依据\n【A】继续分析。\n\n## 共识与核心分歧\n暂无。\n\n## 下一步与所需证据\n继续验证。', html: '', error: '', url: '' } },
+          },
+        })
+      }
       if (message.type !== 'AIBS_ASK') return original(message)
       window.__quoteHighlightAsk = message
       return Promise.resolve({
@@ -122,7 +137,8 @@ try {
   await page.getByLabel('向所选 AI 席位提问').fill('这个定义还需要进一步收窄。')
   await page.getByRole('button', { name: '发送', exact: true }).click()
   await page.locator('.discussion-round').last().locator('.answer-status.done').waitFor({ timeout: 15000 })
-  assert.equal(await page.locator('.composer-quote').count(), 0, '发送后应清空输入框引用')
+  await page.locator('.discussion-round').last().locator('.moderation-summary').waitFor({ timeout: 15000 })
+  assert.equal(await page.locator('.composer-quote').count(), 0, '发送并完成自动纪要后应清空输入框引用')
   assert.equal((await sourceCard.locator('.answer-quote-highlight').allInnerTexts()).join(''), quote, '发送后原回答高亮不得消失')
   assert.match(await page.evaluate(() => window.__quoteHighlightAsk.prompt), /1\. 目标客户：先锁定细分客户群。/)
 
@@ -180,7 +196,7 @@ try {
   const roundsBeforeNoteJoin = await page.locator('.discussion-round').count()
   await page.getByLabel('批注内容').fill('请解释这条建议的依据和适用边界。')
   await page.getByRole('button', { name: '保存并加入对话框', exact: true }).click()
-  assert.equal(await page.getByLabel('向所选 AI 席位提问').inputValue(), '@D 请解释这条建议的依据和适用边界。')
+  assert.equal(await page.getByLabel('向所选 AI 席位提问').inputValue(), '@A 请解释这条建议的依据和适用边界。')
   assert.equal(await page.locator('.discussion-round').count(), roundsBeforeNoteJoin, '批注加入对话框不得自动发送')
   await page.getByRole('button', { name: '移除对 DeepSeek 的引用', exact: true }).click()
 
@@ -213,6 +229,35 @@ try {
   await page.reload()
   await page.locator('#quote-source-round-deepseek .answer-content').waitFor()
   assert.equal(await page.locator('#quote-source-round-deepseek .answer-annotation.agree').count(), 0, '删除后刷新不得恢复批注')
+
+  const roundsBeforeChallenge = await page.locator('.discussion-round').count()
+  const challengeCard = page.locator('#quote-source-round-deepseek')
+  await challengeCard.locator('.answer-content p').nth(1).evaluate((element) => {
+    const range = document.createRange()
+    range.selectNodeContents(element)
+    const selection = window.getSelection()
+    selection.removeAllRanges()
+    selection.addRange(range)
+    const content = element.closest('.answer-content')
+    content.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))
+    document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }))
+  })
+  await page.locator('.selection-toolbar').waitFor()
+  await page.getByRole('button', { name: '质疑', exact: true }).click()
+  const challengeAnnotation = challengeCard.locator('.answer-annotation.challenge')
+  await challengeAnnotation.waitFor()
+  assert.match(await challengeAnnotation.locator('header span').innerText(), /质疑/)
+  assert.equal(await challengeCard.locator('.answer-quote-bubble.challenge').count(), 0, '质疑进入问题队列后不再显示重复的普通气泡')
+  const challengeIssueBubble = challengeCard.locator('.minutes-issue-bubble.pending')
+  await challengeIssueBubble.waitFor()
+  assert.match(await challengeIssueBubble.getAttribute('data-minutes-issue'), /^challenge-/)
+  assert.equal(await challengeCard.locator('.answer-quote-highlight.challenge.minutes-issue-highlight.pending').count(), 1)
+  assert.equal(await page.locator('.discussion-round').count(), roundsBeforeChallenge, '质疑只保存记录，不得自动调用 AI')
+  assert.equal(await page.locator('.composer-quote').count(), 0, '质疑默认不得自动加入输入框')
+  await challengeAnnotation.screenshot({ path: path.join(output, 'annotation-challenge-yellow.png') })
+  await page.reload()
+  await page.locator('#quote-source-round-deepseek .answer-annotation.challenge').waitFor()
+  assert.equal(await page.locator('#quote-source-round-deepseek .answer-quote-highlight.challenge').count(), 1, '刷新后应恢复质疑高亮')
 
   const readingCard = page.locator('#quote-source-round-deepseek')
   await readingCard.getByRole('button', { name: '整栏阅读', exact: true }).click()
@@ -260,6 +305,8 @@ try {
     mouseupOutsideContent: true,
     readingMouseSelection: true,
     readingAgreePersisted: true,
+    challengeMenuAndColor: true,
+    challengePersistedWithoutSending: true,
     consoleErrors: errors.length,
   }, null, 2))
 } finally {

@@ -85,7 +85,7 @@ try {
   await page.locator('.seat-button').filter({ hasText: 'Gemini' }).click()
   assert.equal(await page.locator('.seat-button[data-agent="gemini"]').getAttribute('aria-pressed'), 'true')
 
-  const gptPrompt = '@GPT 国际席位测试：保留标题、列表和代码。'
+  const gptPrompt = '@C 国际席位测试：保留标题、列表和代码。'
   await page.getByLabel('向所选 AI 席位提问').fill(gptPrompt)
   await page.getByRole('button', { name: '发送', exact: true }).click()
   try {
@@ -98,7 +98,9 @@ try {
     throw error
   }
   assert.ok(gptPage, '未打开 ChatGPT 专用标签页')
-  assert.deepEqual(await gptPage.evaluate(() => window.__prompts), [gptPrompt], 'ChatGPT 应只收到一次完整问题')
+  const gptSentPrompts = await gptPage.evaluate(() => window.__prompts)
+  assert.equal(gptSentPrompts.length, 1, 'ChatGPT 应只收到一次问题')
+  assert.match(gptSentPrompts[0], /【I（用户）的本轮问题】\n@C 国际席位测试：保留标题、列表和代码。/)
   const gptCard = page.locator('.discussion-round').nth(0).locator('.answer-card[data-agent="chatgpt"]')
   assert.match(await gptCard.locator('.answer-content').innerText(), /GPT 已收到/)
   assert.equal(await gptCard.locator('.answer-content h3').innerText(), '商业化判断')
@@ -111,12 +113,21 @@ try {
   assert.match(await gptCard.locator('.answer-content pre code').innerText(), /collect -> validate -> reuse/)
   assert.equal(await gptCard.locator('.answer-content [data-assistant-message-actions]').count(), 0, '网页操作按钮不得混入回答正文')
 
-  const geminiPrompt = '@GE 请独立给出 Gemini 席位的判断。'
+  const geminiPrompt = '@D 请独立给出 Gemini 席位的判断。'
   await page.getByLabel('向所选 AI 席位提问').fill(geminiPrompt)
   await page.getByRole('button', { name: '发送', exact: true }).click()
-  await page.locator('.discussion-round').nth(1).locator('.answer-card[data-agent="gemini"] .answer-status.done').waitFor({ timeout: 15000 })
+  try {
+    await page.locator('.discussion-round').nth(1).locator('.answer-card[data-agent="gemini"] .answer-status.done').waitFor({ timeout: 15000 })
+  } catch (error) {
+    console.log('Gemini 测试工作台：', await page.locator('body').innerText())
+    console.log('Gemini 测试状态：', JSON.stringify(await page.evaluate(() => chrome.runtime.sendMessage({ type: 'AIBS_GET_STATE', topicId: localStorage.getItem('aibs-active-topic') }))))
+    console.log('Gemini 测试 DOM：', await geminiPage.evaluate(() => ({ prompts: window.__prompts, input: document.querySelector('[data-test-id=prompt-input]')?.innerText, disabled: document.querySelector('[data-test-id=send-button]')?.disabled, html: document.querySelector('#conversation')?.innerHTML, diagnose: window.AIBS_ADAPTER?.diagnose() })))
+    throw error
+  }
   assert.ok(geminiPage, '未打开 Gemini 专用标签页')
-  assert.deepEqual(await geminiPage.evaluate(() => window.__prompts), [geminiPrompt], 'Gemini 应只收到一次完整问题')
+  const geminiSentPrompts = await geminiPage.evaluate(() => window.__prompts)
+  assert.equal(geminiSentPrompts.length, 1, 'Gemini 应只收到一次问题')
+  assert.match(geminiSentPrompts[0], /【I（用户）的本轮问题】\n@D 请独立给出 Gemini 席位的判断。/)
   const geminiCard = page.locator('.discussion-round').nth(1).locator('.answer-card[data-agent="gemini"]')
   assert.match(await geminiCard.locator('.answer-content').innerText(), /GE 已收到/)
   assert.equal(await geminiCard.locator('.answer-content h3').innerText(), 'Gemini 结论')
