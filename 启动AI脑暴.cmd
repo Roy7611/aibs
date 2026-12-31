@@ -10,7 +10,7 @@ if not exist "%EDGE%" (
   exit /b 1
 )
 
-if not exist "%ROOT%dist\manifest.json" (
+if not exist "%ROOT%dist-extension\manifest.json" (
   echo 未找到 AI脑暴扩展，请确认启动器与 dist 文件夹在一起。
   pause
   exit /b 1
@@ -18,7 +18,7 @@ if not exist "%ROOT%dist\manifest.json" (
 
 start "" "%EDGE%" ^
   "--user-data-dir=%ROOT%edge-profile" ^
-  "--load-extension=%ROOT%dist" ^
+  "--load-extension=%ROOT%dist-extension" ^
   --disable-features=msFeatureGroupNewLookAndFeelHoldout ^
   --no-first-run ^
   --no-default-browser-check

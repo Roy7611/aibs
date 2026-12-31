@@ -118,7 +118,7 @@
 ## 六、审核通过后回填网页安装入口
 
 - [ ] 从扩展概述或实际商品页取得 `https://microsoftedge.microsoft.com/...` 的真实地址。
-- [ ] 只把该真实地址填入 `shared/src/lib/extensionDistribution.ts` 的 Edge 配置，不使用搜索页或伪造链接。
+- [ ] 只把该真实地址填入 `extension-app/src/lib/extensionDistribution.ts` 的 Edge 配置，不使用搜索页或伪造链接。
 - [ ] Chrome 商品页尚未取得前，保持 Chrome 地址为空，不显示假安装按钮。
 - [ ] 重新运行网页与扩展测试，确认 Edge 用户看到“前往 Edge 加载项安装”，未上架状态不再显示。
 - [ ] 将真实市场 URL 和隐私政策 URL 纳入后续版本发布检查。
