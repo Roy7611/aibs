@@ -1,0 +1,9 @@
+[package]
+name = "aibs-native-host"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+dirs = "5.0"
+serde_json = "1"
