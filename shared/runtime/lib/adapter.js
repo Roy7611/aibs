@@ -180,6 +180,23 @@
       : editor.innerText || editor.textContent || ''
   }
 
+  function submissionBlocker(site) {
+    if (site.id !== 'kimi') return null
+    const pageText = String(document.body?.innerText || '').slice(0, 30000)
+    if (/微信扫码登录|手机号码登录|企业\s*SSO\s*登录/i.test(pageText)) {
+      const error = new Error('Kimi 已打开登录窗口，本次问题未发送。请在该页面完成登录，然后回到工作台点【重问一次】。')
+      error.code = 'not_logged_in'
+      return error
+    }
+    const paymentPage = /\/(?:membership\/pricing|settings\/subscription)(?:\/|$)/.test(location.pathname)
+    if (paymentPage || /支付宝扫码支付|大额支付推荐使用支付宝|支付即表示你已阅读/.test(pageText)) {
+      const error = new Error('Kimi 已打开订阅或充值页面，本次问题未确认发送。请检查账号额度或更换可用账号后再试。')
+      error.code = 'payment_required'
+      return error
+    }
+    return null
+  }
+
   async function clickSend(site, editor, baselineResponseCount, timeout = site.id === 'chatgpt' ? 30000 : 10000) {
     const started = Date.now()
     let button
@@ -196,6 +213,8 @@
 
     const initialUrl = location.href
     const submitted = () => {
+      const blocker = submissionBlocker(site)
+      if (blocker) throw blocker
       if (location.href !== initialUrl) return true
       if (responses(site).length > baselineResponseCount || generating(site)) return true
       const currentEditor = editor.isConnected ? editor : findInput(site)
@@ -915,8 +934,15 @@
     if (!site) return { ok: false, status: 'error', error: '不支持的页面。' }
     const input = findInput(site)
     const pathLoginRequired = /\/(?:sign_in|login)(?:\/|$)/i.test(location.pathname)
-    const loginEvidence = pathLoginRequired || query(site, 'loginError').length > 0
     const pageText = String(document.body?.innerText || '').slice(0, 30000)
+    const loginDialog = site.id === 'kimi' && /微信扫码登录|手机号码登录|企业\s*SSO\s*登录/i.test(pageText)
+    const loginControl = [...document.querySelectorAll("button, a, [role='button']")].some((element) => {
+      if (!visible(element)) return false
+      const label = normalizedLabel(element.innerText || element.getAttribute('aria-label'))
+      return /^(?:登录|登錄|log\s*in|sign\s*in)$/i.test(label)
+    })
+    const loginEvidence = pathLoginRequired || query(site, 'loginError').length > 0 || loginControl || loginDialog
+      || (site.id === 'kimi' && /登录以同步历史会话/.test(pageText))
     const verificationSelector = [
       "iframe[src*='captcha' i]", "iframe[src*='challenge' i]",
       "[data-testid*='captcha' i]", "[class*='captcha-container' i]",
@@ -930,21 +956,22 @@
       try { return [...document.querySelectorAll(selector)].some(visible) } catch { return false }
     })
     const inProject = /\/project(?:\/|$)|\/projects(?:\/|$)/i.test(location.pathname)
-    const authState = projectEvidence ? 'signed-in' : input && loginEvidence ? 'anonymous' : 'unknown'
+    const authState = loginEvidence ? 'anonymous' : projectEvidence ? 'signed-in' : 'unknown'
     const base = {
       site: site.id,
       url: location.href,
       inputFound: Boolean(input),
       sendFound: query(site, 'send').length > 0 || Boolean(semanticSend(input)),
       responseCount: responses(site).length,
-      loginRequired: false,
+      loginRequired: Boolean(loginDialog),
       verificationRequired,
       authState,
-      projectCapability: projectEvidence || inProject ? 'available' : 'unknown',
+      projectCapability: (projectEvidence || inProject) && !loginEvidence ? 'available' : 'unknown',
       conversationMode: inProject ? 'project' : 'plain',
     }
     if (verificationRequired) return { ...base, ok: false, status: 'verification-required', error: '请在原网页完成真人或安全验证，然后重新检测。' }
     if (restricted) return { ...base, ok: false, status: 'restricted', error: `${site.model} 在当前网络或地区不可用，或访问额度受限；请检查代理节点后重新检测。` }
+    if (loginDialog) return { ...base, ok: false, status: 'login-required', error: 'Kimi 已打开登录窗口，请完成登录后重新检测。' }
     if (!input && pathLoginRequired) return { ...base, ok: false, status: 'login-required', loginRequired: true, error: `请先登录 ${site.model}，然后重新检测。` }
     if (!input && loginEvidence) return { ...base, ok: false, status: 'login-required', loginRequired: true, error: `当前网页需要登录 ${site.model} 后才能提问。` }
     if (input) return { ...base, ok: true, status: 'ready', error: '' }
