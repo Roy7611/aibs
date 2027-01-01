@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN" data-aibs-site="deepseek">
+<head><meta charset="UTF-8"><title>DeepSeek 模拟页</title></head>
+<body>
+  <textarea placeholder="给 DeepSeek 发送消息"></textarea>
+  <div role="button" class="ds-button ds-button--primary ds-button--filled ds-button--circle">发送</div>
+  <main id="answers"></main>
+  <script>
+    const editor = document.querySelector('textarea')
+    const send = document.querySelector('[role="button"]')
+    const answers = document.querySelector('#answers')
+    send.addEventListener('click', () => {
+      const answer = document.createElement('div')
+      answer.className = 'ds-markdown'
+      answer.textContent = `收到：${editor.value}\n`
+      answers.append(answer)
+      let step = 0
+      const timer = setInterval(() => {
+        step += 1
+        answer.textContent += step === 3 ? '回答完成' : `进度${step} `
+        if (step === 3) clearInterval(timer)
+      }, 500)
+    })
+  </script>
+</body>
+</html>

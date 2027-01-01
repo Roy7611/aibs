@@ -1,0 +1,15 @@
+{
+  "name": "aibs-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev:ui": "npm --prefix ../shared/workbench run dev",
+    "dev": "tauri dev",
+    "build:ui": "npm --prefix ../shared/workbench run build",
+    "build": "npm run build:ui && tauri build",
+    "test": "cargo test --manifest-path src-tauri/Cargo.toml && cargo test --manifest-path native-host/Cargo.toml"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

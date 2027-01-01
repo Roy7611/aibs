@@ -1,68 +1,112 @@
-# AI脑暴
+# AI头脑风暴
 
-一个可通过 URL 邀请同事参加的轻量脑暴原型。无需注册，也不需要输入房间号；房间号只包含在邀请链接中。
+本地优先的多智能体圆桌会议。项目、话题、独立分析、自由辩论、投票、裁决、纪要、批注和导出均在本地完成。浏览器插件与桌面端复用同一份工作台和网页适配运行时代码，不维护第二份 TypeScript 副本。
 
-## 当前范围
+## 源码结构
 
-- 创建脑暴、填写议题和主持人称呼
-- 复制局域网邀请 URL，参会人填写昵称后加入
-- 主持人与参会人双向文字发言
-- 两席 AI 演示讨论，同步生成候选方向、分歧与下一步
-- 将结论标记为“已决断，待验证”
-- 复制或下载 Markdown 结论
-- 桌面与手机浏览器自适应
+```text
+aibs/
+├─ shared/
+│  ├─ workbench/          # React + TypeScript 工作台
+│  └─ runtime/            # 后台调度、网页内容脚本、选择器与适配器
+├─ browser-extension/     # Manifest V3 插件、侧边栏、构建脚本、测试与商店资料
+├─ desktop-electron/      # Electron 多标签页桌面端
+└─ desktop-tauri/         # Tauri 实验端及浏览器原生消息宿主
+```
 
-**AI 席位目前使用本地演示内容，没有调用 DeepSeek、Kimi 或其他真实模型 API。**
+## 环境准备
 
-## 技术结构
-
-- React + TypeScript + Vite
-- Express 提供页面、局域网地址接口和 PeerServer 信令
-- PeerJS 建立 WebRTC DataChannel
-- 主持人是星型数据中枢：参会人分别与主持人建立 P2P 连接，讨论消息不经过服务器转发
-- 当前 STUN：`stun:stun.l.google.com:19302`
-
-## 本地启动
-
-建议使用 Node.js 22。
+要求 Node.js 20.19+ 或 22.12+，以及 npm。首次开发安装根目录和工作台依赖：
 
 ```bash
 npm install
-npm run dev -- --host 0.0.0.0 --port 7100
+npm --prefix shared/workbench install
 ```
 
-启动脚本会先构建页面，再以无热更新模式运行，避免开发 WebSocket 与 P2P 信令相互干扰。脚本默认监听局域网，即使预览工具额外传入 `--host localhost`，也仍会绑定 `0.0.0.0`。
-
-打开终端显示的局域网地址，例如：
-
-```text
-http://192.168.8.9:7100/
-```
-
-主持人创建脑暴后，将页面中的邀请 URL 发给同一局域网的同事。若无法访问，请检查电脑防火墙是否允许 Node.js 接收入站连接，以及手机或同事电脑是否处于同一网络。
-
-## 构建与运行构建版本
+Electron 和 Tauri 的 Node 依赖分别在各自目录安装：
 
 ```bash
-npm run build
-npm run preview -- --host 0.0.0.0 --port 7100
+npm --prefix desktop-electron install
+npm --prefix desktop-tauri install
 ```
 
-## 验收测试
+Tauri 还需要 Rust、Cargo 和对应平台的 Tauri 系统依赖。
 
-先启动开发或构建版本，再运行：
+## 浏览器插件
+
+插件直接操作用户已经打开的 AI 原网页，不需要填写 API Key，也不经过中转服务器。
 
 ```bash
-npm run test:smoke
+npm run build:extension
 ```
 
-测试使用本机 Chrome，覆盖两个独立浏览器会话、真实 WebRTC 连接、双向消息、AI 演示同步、结论同步、Markdown 下载和移动端横向滚动检查。
+1. 打开 `edge://extensions` 或 `chrome://extensions`，开启“开发人员模式”。
+2. 点击“加载已解压的扩展”，选择 `browser-extension/dist-extension/`。
+3. 刷新已经打开的 AI 原网页，点击浏览器工具栏中的“AI头脑风暴”图标。
+4. 需要登录或处理真人验证时，直接在原网页操作。
 
-可通过 `AIBS_TEST_URL` 指定其他测试地址。
+Windows 也可以先构建插件，再运行 `browser-extension/启动AI脑暴.cmd`，由独立 Edge 用户目录加载插件并打开工作台。
 
-## 当前限制
+市场上传包：
 
-- 仅验证局域网文字 P2P，不承诺公网 NAT 穿透；公网使用还需评估 STUN/TURN、HTTPS 和部署方式。
-- 主持人必须保持房间页面打开；主持人离开后，当前星型房间无法继续同步。
-- 房间数据保存在浏览器本地，不包含真实账号、服务端持久化或历史会议管理。
-- 尚未接入真实 AI、语音、视频、桌面共享、PPT/PDF 共享和知识图谱。
+```bash
+npm run package:extension
+```
+
+产物位于 `browser-extension/release/aibs-extension-<版本>.zip`。
+
+## Electron 桌面端
+
+Electron 使用 `BaseWindow + WebContentsView` 承载工作台和多个 AI 标签页，在主进程复用 `shared/runtime`。第三方网页在隔离环境中运行，不开放 Node.js 或桌面 IPC 权限；登录会话保存在桌面端独立用户目录中。
+
+```bash
+# 构建工作台后启动
+npm run build:electron
+npm run start:electron
+
+# 或启动 Vite 与 Electron 开发环境
+npm run dev:electron
+```
+
+顶部标签栏可切换工作台和 AI 网页。遇到登录或真人验证时，可直接在内嵌网页中处理；目标网站限制内嵌环境时，使用系统浏览器打开原网页作为兜底。
+
+## Tauri 实验端
+
+`desktop-tauri/` 保留了早期 Tauri 伴侣浏览器方案和 `native-host/`。它仍通过独立 Edge 加载浏览器插件，并非 Electron 的内嵌多标签页实现。
+
+当前只保证源码归档、路径修正和 Rust 单元测试；最新共享工作台与 Tauri 原生消息桥的完整兼容性仍需单独验证，不能把 Electron 的验证结果视为 Tauri 已通过。
+
+```bash
+npm run test:tauri
+# 完整开发或打包仍需安装 Tauri 环境：
+npm run dev:tauri
+npm run build:tauri
+```
+
+## 验证
+
+```bash
+# 共享工作台与浏览器插件
+npm run check
+npm test
+
+# 其他浏览器回归可按需运行
+node browser-extension/tests/async.test.mjs
+node browser-extension/tests/manual-capture.test.mjs
+node browser-extension/tests/recovery.test.mjs
+node browser-extension/tests/workspace.test.mjs
+
+# Electron 单元测试与真实窗口冒烟测试
+npm run test:electron
+npm run test:electron:integration
+
+# Tauri 与原生消息宿主单元测试
+npm run test:tauri
+```
+
+## 数据与边界
+
+- 项目、话题、讨论和纪要保存在当前运行环境的 IndexedDB（数据库名 `aibs-workspace`）。
+- 网页可用性受登录状态、真人验证、网络与目标网站升级影响；自动提问失败时可打开原网页处理，再抓回或手动补录回答。
+- DeepSeek 已实测会限制当前 Electron 内嵌环境，不能宣称该席位已在内嵌页可用；不绕过网站检测，保留系统浏览器兜底。
+- Kimi 可以打开内嵌登录页，但真实登录后的提问、流式回答和单席重试仍需单独验证。

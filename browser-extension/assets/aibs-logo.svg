@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">AI脑暴 Logo</title>
+  <desc id="desc">三个彩色思考节点沿曲线汇聚到中央的四角星，象征多个智能体独立脑暴并形成关键见解。</desc>
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="#111C2E"/>
+
+  <!-- Three independent thought paths: D, K and G. -->
+  <path d="M150 170 C181 184 216 207 243 232" fill="none" stroke="#50E3C2" stroke-width="28" stroke-linecap="round"/>
+  <path d="M362 170 C331 184 296 207 269 232" fill="none" stroke="#FFC857" stroke-width="28" stroke-linecap="round"/>
+  <path d="M256 366 L256 278" fill="none" stroke="#FF7480" stroke-width="28" stroke-linecap="round"/>
+
+  <!-- The shared insight stays legible at favicon size. -->
+  <path d="M256 185 C265 222 278 235 315 244 C278 253 265 266 256 303 C247 266 234 253 197 244 C234 235 247 222 256 185 Z" fill="#F7FAFC"/>
+
+  <circle cx="150" cy="170" r="25" fill="#50E3C2"/>
+  <circle cx="362" cy="170" r="25" fill="#FFC857"/>
+  <circle cx="256" cy="366" r="25" fill="#FF7480"/>
+</svg>

@@ -1,0 +1,57 @@
+pageType: content
+background:
+  type: solid
+  color: "#FFFFFF"
+elements:
+  - elementId: app-tile
+    elementType: shape
+    bounds: [16, 16, 480, 480]
+    shapeName: roundRect
+    adjustments: [23333]
+    fill: {type: solid, color: "$ink"}
+
+  - elementId: path-d
+    elementType: line
+    bounds: [150, 170, 93, 62]
+    viewBox: [93, 62]
+    points: "0,0 31,14 66,37 93,62"
+    curve: smooth
+    border: {style: solid, width: 28, color: "$mint"}
+  - elementId: path-k
+    elementType: line
+    bounds: [269, 170, 93, 62]
+    viewBox: [93, 62]
+    points: "93,0 62,14 27,37 0,62"
+    curve: smooth
+    border: {style: solid, width: 28, color: "$amber"}
+  - elementId: path-g
+    elementType: line
+    bounds: [253, 278, 6, 88]
+    viewBox: [6, 88]
+    points: "3,88 3,59 3,29 3,0"
+    curve: smooth
+    border: {style: solid, width: 28, color: "$coral"}
+
+  - elementId: insight-star
+    elementType: shape
+    bounds: [197, 185, 118, 118]
+    shapeName: custom
+    viewBox: [118, 118]
+    path: "M59,0 C68,37 81,50 118,59 C81,68 68,81 59,118 C50,81 37,68 0,59 C37,50 50,37 59,0 Z"
+    fill: {type: solid, color: "$paper"}
+
+  - elementId: agent-d
+    elementType: shape
+    bounds: [125, 145, 50, 50]
+    shapeName: ellipse
+    fill: {type: solid, color: "$mint"}
+  - elementId: agent-k
+    elementType: shape
+    bounds: [337, 145, 50, 50]
+    shapeName: ellipse
+    fill: {type: solid, color: "$amber"}
+  - elementId: agent-g
+    elementType: shape
+    bounds: [231, 341, 50, 50]
+    shapeName: ellipse
+    fill: {type: solid, color: "$coral"}
