@@ -51,9 +51,26 @@ async function run() {
     }).start()
 
     const address = server.address()
-    const view = await manager.createView(`http://127.0.0.1:${address.port}/`, true)
+    const url = `http://127.0.0.1:${address.port}/`
+    const view = await manager.createView(url, true)
+    let navigationCount = 0
+    const loadURL = view.webContents.loadURL.bind(view.webContents)
+    view.webContents.loadURL = (...args) => {
+      navigationCount += 1
+      return loadURL(...args)
+    }
+    const reusedWhileLoading = await manager.createView(url, true)
+    assert.strictEqual(reusedWhileLoading, view)
+    assert.equal(manager.getViews().length, 1)
+    assert.equal(navigationCount, 0)
     if (view.webContents.isLoading()) await new Promise((resolve) => view.webContents.once('did-finish-load', resolve))
     const tabId = view.webContents.id
+
+    const reusedAfterLoading = await manager.createView(url, true)
+    assert.strictEqual(reusedAfterLoading, view)
+    assert.equal(reusedAfterLoading.webContents.id, tabId)
+    assert.equal(manager.getViews().length, 1)
+    assert.equal(navigationCount, 0)
 
     const ping = await bridge.chrome.tabs.sendMessage(tabId, { type: 'AIBS_PING' })
     assert.equal(ping.ok, true)
@@ -87,7 +104,27 @@ async function run() {
     manager.activateTab(tabId)
     assert.equal(manager.getState().activeTabId, tabId)
 
-    console.log('Electron smoke test passed: injection, diagnosis, submission, streaming, completion, state and tab switching.')
+    const navigated = await manager.createView(`${url}?reused=1`, true)
+    assert.strictEqual(navigated, view)
+    assert.equal(navigated.webContents.id, tabId)
+    assert.equal(manager.getViews().length, 1)
+    assert.equal(navigationCount, 1)
+    if (view.webContents.isLoading()) await new Promise((resolve) => view.webContents.once('did-finish-load', resolve))
+    assert.equal(view.webContents.getURL(), `${url}?reused=1`)
+
+    const uncaughtErrors = []
+    const captureUncaught = (error) => uncaughtErrors.push(error)
+    process.on('uncaughtException', captureUncaught)
+    const destroyed = new Promise((resolve) => view.webContents.once('destroyed', resolve))
+    view.webContents.destroy()
+    await destroyed
+    await new Promise((resolve) => setImmediate(resolve))
+    process.removeListener('uncaughtException', captureUncaught)
+    assert.deepEqual(uncaughtErrors, [])
+    assert.equal(manager.getViews().length, 0)
+    assert.equal(manager.getState().activeTabId, null)
+
+    console.log('Electron smoke test passed: injection, diagnosis, submission, streaming, state, view reuse, navigation and safe destruction.')
   } finally {
     await new Promise((resolve) => server.close(resolve))
   }

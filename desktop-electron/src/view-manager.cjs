@@ -33,6 +33,21 @@ class ViewManager {
 
   async createView(url, active = false) {
     const agentId = this.agentIdForUrl(url)
+    const existing = this.getViews().find((view) => view.__aibsAgentId === agentId)
+    if (existing) {
+      existing.__aibsLastAccessed = Date.now()
+      // Keep one renderer per AI seat. Reopening a seat only reveals its view;
+      // an identical target URL must not reload the page or lose its login state.
+      const alreadyLoadingTarget = existing.webContents.isLoading() && existing.__aibsRequestedUrl === url
+      if (existing.webContents.getURL() !== url && !alreadyLoadingTarget) {
+        existing.__aibsRequestedUrl = url
+        void existing.webContents.loadURL(url).catch(() => this.publish())
+      }
+      if (active) this.activateView(existing)
+      this.publish()
+      return existing
+    }
+
     const view = new WebContentsView({
       webPreferences: {
         partition: `persist:aibs-${agentId}`,
@@ -42,9 +57,11 @@ class ViewManager {
         sandbox: true,
       },
     })
+    const tabId = view.webContents.id
     view.__aibsAgentId = agentId
     view.__aibsLastAccessed = Date.now()
-    this.views.set(view.webContents.id, view)
+    view.__aibsRequestedUrl = url
+    this.views.set(tabId, view)
     this.window.contentView.addChildView(view)
     view.setVisible(false)
     view.webContents.setWindowOpenHandler(() => ({
@@ -60,8 +77,12 @@ class ViewManager {
     view.webContents.on('did-navigate-in-page', () => this.publish())
     view.webContents.on('page-title-updated', () => this.publish())
     view.webContents.on('destroyed', () => {
-      this.views.delete(view.webContents.id)
-      if (this.activeTabId === view.webContents.id) this.showWorkspace()
+      // webContents is no longer readable inside its destroyed event.
+      this.views.delete(tabId)
+      if (this.activeTabId === tabId) {
+        if (!this.window.isDestroyed() && !this.workspace.webContents.isDestroyed()) this.showWorkspace()
+        else this.activeTabId = null
+      }
       this.publish()
     })
     void view.webContents.loadURL(url).catch(() => this.publish())
@@ -71,7 +92,10 @@ class ViewManager {
   }
 
   async updateView(view, url) {
-    await view.webContents.loadURL(url)
+    if (view.webContents.getURL() !== url) {
+      view.__aibsRequestedUrl = url
+      await view.webContents.loadURL(url)
+    }
     this.publish()
   }
 
